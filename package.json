@@ -60,7 +60,7 @@
   ],
   "dependencies": {
     "rrule-temporal": "^2.2.8",
-    "temporal-polyfill": "^1.0.6"
+    "temporal-polyfill": "^1.0.8"
   },
   "devDependencies": {
     "date-fns": "^4.4.0",
