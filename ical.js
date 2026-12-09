@@ -183,8 +183,9 @@ const exdateParameter = createExdateParameterFactory({
 // Default batch size for async parsing to prevent event loop blocking
 const PARSE_BATCH_SIZE = 2000;
 
-// A content line: name, optional ;parameters and the value after the first unquoted colon
-const CONTENT_LINE = new RegExp(String.raw`^((?:\w|-)+)((?:;(?:\w|-)+=${PARAMETER_VALUE})*):(.*)$`, 'v');
+// A content line: name, optional ;parameters and the value after the first unquoted colon.
+// The value is any text but CR and LF, so it may hold U+2028 and U+2029, which "." does not match.
+const CONTENT_LINE = new RegExp(String.raw`^((?:\w|-)+)((?:;(?:\w|-)+=${PARAMETER_VALUE})*):([^\r\n]*)$`, 'v');
 // One ;name=value parameter of a matched content line
 const PARAMETER = new RegExp(String.raw`;((?:\w|-)+=${PARAMETER_VALUE})`, 'gv');
 
