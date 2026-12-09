@@ -63,3 +63,60 @@ describe('parameter values', () => {
     assert.equal(parseEvent('SEQUENCE:3').sequence, 3);
   });
 });
+
+// Parameter values with ^ escapes (RFC 6868 §3)
+describe('parameter values with ^ escapes', () => {
+  it('decodes ^\' into a double quote in an unquoted value', () => {
+    const event = parseEvent('ATTENDEE;CN=George Herman ^\'Babe^\' Ruth;X-A=^\'Babe^\':mailto:babe@example.com');
+    assert.deepEqual(event.attendee.params, {CN: 'George Herman "Babe" Ruth', 'X-A': '"Babe"'});
+  });
+
+  it('decodes ^\' and ^n in a quoted value', () => {
+    const event = parseEvent(
+      'ORGANIZER;CN="Ann ^\'Annie^\' Lee":mailto:ann@example.com',
+      'LOCATION;X-ADDRESS="Pittsburgh Pirates^n115 Federal St^nPitt',
+      ' sburgh, PA 15212":Stadium',
+    );
+    assert.deepEqual(event.organizer.params, {CN: 'Ann "Annie" Lee'});
+    assert.deepEqual(event.location.params, {'X-ADDRESS': 'Pittsburgh Pirates\n115 Federal St\nPittsburgh, PA 15212'});
+  });
+
+  it('decodes ^^ once, so ^^n and ^^\' keep their second character', () => {
+    const event = parseEvent('ATTENDEE;X-A=a^^b;X-B=^^n;X-C=^^\';X-D=^^^n:mailto:a@example.com');
+    assert.deepEqual(event.attendee.params, {
+      'X-A': 'a^b', 'X-B': '^n', 'X-C': '^\'', 'X-D': '^\n',
+    });
+  });
+
+  it('keeps a ^ before any other character and at the end of a value', () => {
+    const event = parseEvent('ATTENDEE;X-A=^a^N;X-B="end^";X-C=^:mailto:a@example.com');
+    assert.deepEqual(event.attendee.params, {'X-A': '^a^N', 'X-B': 'end^', 'X-C': '^'});
+  });
+
+  it('decodes each value of a list of quoted values', () => {
+    const event = parseEvent('ATTENDEE;MEMBER="mailto:^^a@example.com","mailto:b@example.com^";X-TAGS="say ^\'hi^\'",x^n:mailto:a@example.com');
+    assert.deepEqual(event.attendee.params, {
+      MEMBER: 'mailto:^a@example.com,mailto:b@example.com^',
+      'X-TAGS': 'say "hi",x\n',
+    });
+  });
+
+  it('decodes after splitting, so an encoded quote does not join parameters', () => {
+    const event = parseEvent('ATTENDEE;CN=^\'Ann;ROLE=CHAIR^\':mailto:a@example.com');
+    assert.deepEqual(event.attendee.params, {CN: '"Ann', ROLE: 'CHAIR"'});
+    assert.equal(event.attendee.val, 'mailto:a@example.com');
+  });
+
+  it('keeps reading numbers and booleans', () => {
+    const event = parseEvent('ATTENDEE;RSVP=TRUE;X-NUM-GUESTS=2;X-A=^^1;X-B=TRUE^n:mailto:a@example.com');
+    assert.deepEqual(event.attendee.params, {
+      RSVP: true, 'X-NUM-GUESTS': 2, 'X-A': '^1', 'X-B': 'TRUE\n',
+    });
+  });
+
+  it('decodes a TZID only once', () => {
+    const event = parseEvent('DTEND;TZID=Zone^^n:20260101T120000');
+    assert.equal(event.end.tz, 'Zone^n');
+    assert.equal(parseEvent('DTEND;TZID=^\'a^\',b^^n:20260101T120000').end.tz, '"a",b^n');
+  });
+});
