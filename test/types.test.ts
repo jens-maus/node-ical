@@ -239,6 +239,15 @@ for (const component of Object.values(calendarData)) {
   }
 }
 
+// Test: recurrence overrides retain component fields without nesting recurrences
+const movedEvent = Object.values(validEvent.recurrences ?? {})[0];
+const movedStart: Date | undefined = movedEvent?.start;
+const movedLocation: ical.ParameterValue | undefined = movedEvent?.location;
+const movedDue: ical.DateWithTimeZone | undefined = validTodo.recurrences?.['2024-07-15']?.due;
+const movedStatus: ical.VJournalStatus | undefined = validJournal.recurrences?.['2024-07-15']?.status;
+// @ts-expect-error an override does not have its own typed recurrence map
+const nestedRecurrences: typeof validEvent.recurrences = movedEvent?.recurrences;
+
 // Test: attendee parameters that are not plain numbers or TRUE/FALSE stay strings
 const numberOfGuests: ical.Attendee = {val: 'mailto:a@example.com', params: {'X-NUM-GUESTS': 2, RSVP: true}};
 const textOfGuests: ical.Attendee = {val: 'mailto:a@example.com', params: {'X-NUM-GUESTS': '02', RSVP: '', PARTSTAT: ''}};
