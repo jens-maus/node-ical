@@ -146,6 +146,50 @@ describe('custom TZID with its own VTIMEZONE', () => {
     assert.deepEqual(exdates, ['2013-06-01T06:00:00.000Z', '2015-06-01T07:00:00.000Z']);
   });
 
+  it('expands a series in a zone that changed its offset like the VTIMEZONE', () => {
+    inEachHostZone(zone => {
+      const data = ical.sync.parseICS([
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VTIMEZONE',
+        'TZID:Private/Moscow',
+        'BEGIN:STANDARD',
+        'DTSTART:20110327T020000',
+        'TZOFFSETFROM:+0300',
+        'TZOFFSETTO:+0400',
+        'END:STANDARD',
+        'BEGIN:STANDARD',
+        'DTSTART:20141026T020000',
+        'TZOFFSETFROM:+0400',
+        'TZOFFSETTO:+0300',
+        'END:STANDARD',
+        'END:VTIMEZONE',
+        'BEGIN:VEVENT',
+        'UID:eras@node-ical.test',
+        'DTSTAMP:20260101T000000Z',
+        'DTSTART;TZID=Private/Moscow:20130601T100000',
+        'RRULE:FREQ=YEARLY;COUNT=4',
+        'EXDATE;TZID=Private/Moscow:20150601T100000',
+        'END:VEVENT',
+        'BEGIN:VEVENT',
+        'UID:eras@node-ical.test',
+        'DTSTAMP:20260101T000000Z',
+        'RECURRENCE-ID;TZID=Private/Moscow:20160601T100000',
+        'DTSTART;TZID=Private/Moscow:20160602T100000',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'));
+
+      const instances = ical.expandRecurringEvent(data['eras@node-ical.test'], {
+        from: new Date('2013-01-01T00:00:00Z'),
+        to: new Date('2017-12-31T00:00:00Z'),
+      }).map(instance => instance.start.toISOString());
+
+      // 10:00 at +04:00 until 2014, at +03:00 after: 2015 is excluded and 2016 is moved
+      assert.deepEqual(instances, ['2013-06-01T06:00:00.000Z', '2014-06-01T06:00:00.000Z', '2016-06-02T07:00:00.000Z'], zone);
+    });
+  });
+
   it('reads every value of an EXDATE with a tzone:// TZID', () => {
     inEachHostZone(zone => {
       const data = ical.sync.parseICS([
