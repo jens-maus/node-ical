@@ -187,6 +187,32 @@ describe('custom TZID with its own VTIMEZONE', () => {
 
       // 10:00 at +04:00 until 2014, at +03:00 after: 2015 is excluded and 2016 is moved
       assert.deepEqual(instances, ['2013-06-01T06:00:00.000Z', '2014-06-01T06:00:00.000Z', '2016-06-02T07:00:00.000Z'], zone);
+
+      // A date in the year of the change, before it, still has the earlier offset
+      const inChangeYear = ical.sync.parseICS([
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VTIMEZONE',
+        'TZID:Private/Moscow',
+        'BEGIN:STANDARD',
+        'DTSTART:20110327T020000',
+        'TZOFFSETFROM:+0300',
+        'TZOFFSETTO:+0400',
+        'END:STANDARD',
+        'BEGIN:STANDARD',
+        'DTSTART:20141026T020000',
+        'TZOFFSETFROM:+0400',
+        'TZOFFSETTO:+0300',
+        'END:STANDARD',
+        'END:VTIMEZONE',
+        'BEGIN:VEVENT',
+        'UID:change-year@node-ical.test',
+        'DTSTAMP:20260101T000000Z',
+        'DTSTART;TZID=Private/Moscow:20140601T100000',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'))['change-year@node-ical.test'];
+      assert.equal(inChangeYear.start.toISOString(), '2014-06-01T06:00:00.000Z', zone);
     });
   });
 
