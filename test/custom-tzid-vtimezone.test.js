@@ -146,6 +146,34 @@ describe('custom TZID with its own VTIMEZONE', () => {
     assert.deepEqual(exdates, ['2013-06-01T06:00:00.000Z', '2015-06-01T07:00:00.000Z']);
   });
 
+  it('reads every value of an EXDATE with a tzone:// TZID', () => {
+    inEachHostZone(zone => {
+      const data = ical.sync.parseICS([
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VTIMEZONE',
+        'TZID:tzone://Microsoft/Custom',
+        'BEGIN:STANDARD',
+        'DTSTART:16010101T000000',
+        'TZOFFSETFROM:+0200',
+        'TZOFFSETTO:+0200',
+        'END:STANDARD',
+        'END:VTIMEZONE',
+        'BEGIN:VEVENT',
+        'UID:tzone-exdate@node-ical.test',
+        'DTSTAMP:20260101T000000Z',
+        'DTSTART;TZID=tzone://Microsoft/Custom:20260105T100000',
+        'RRULE:FREQ=DAILY;COUNT=4',
+        'EXDATE;TZID=tzone://Microsoft/Custom:20260106T100000,20260107T100000',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'));
+
+      const exdates = Object.keys(data['tzone-exdate@node-ical.test'].exdate).filter(key => key.includes('T'));
+      assert.deepEqual(exdates, ['2026-01-06T08:00:00.000Z', '2026-01-07T08:00:00.000Z'], zone);
+    });
+  });
+
   it('runs a handler added to objectHandlers once when it reads a later VTIMEZONE', () => {
     const tzidValues = [];
     ical.objectHandlers.TZID = (value, parameters, curr) => {
