@@ -61,6 +61,46 @@ describe('custom TZID with its own VTIMEZONE', () => {
     });
   });
 
+  it('picks a zone that changes its offset on the same days as the VTIMEZONE', () => {
+    // +02:00/+03:00 with EU rules: Africa/Cairo has the same January and July offsets, but
+    // starts DST four weeks later, so 10 April would be read an hour off
+    const vtimezone = tzid => [
+      'BEGIN:VTIMEZONE',
+      `TZID:${tzid}`,
+      'BEGIN:STANDARD',
+      'DTSTART:19701025T040000',
+      'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
+      'TZOFFSETFROM:+0300',
+      'TZOFFSETTO:+0200',
+      'END:STANDARD',
+      'BEGIN:DAYLIGHT',
+      'DTSTART:19700329T030000',
+      'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+      'TZOFFSETFROM:+0200',
+      'TZOFFSETTO:+0300',
+      'END:DAYLIGHT',
+      'END:VTIMEZONE',
+    ];
+
+    inEachHostZone(zone => {
+      for (const tzid of ['GMT +0200 (Standard) / GMT +0300 (Daylight)', 'Customized Time Zone']) {
+        const data = ical.sync.parseICS([
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          ...vtimezone(tzid),
+          'BEGIN:VEVENT',
+          'UID:eu-east@node-ical.test',
+          'DTSTAMP:20260101T000000Z',
+          `DTSTART;TZID="${tzid}":20260410T100000`,
+          'END:VEVENT',
+          'END:VCALENDAR',
+        ].join('\r\n'));
+
+        assert.equal(data['eu-east@node-ical.test'].start.toISOString(), '2026-04-10T07:00:00.000Z', `${zone}, ${tzid}`);
+      }
+    });
+  });
+
   it('reads an Outlook TZID like " 1" through its VTIMEZONE (test_with_int_tzid.ics)', () => {
     inEachHostZone(zone => {
       const data = ical.sync.parseFile('./test/fixtures/test_with_int_tzid.ics');
