@@ -406,7 +406,11 @@ const ical = {
     SUMMARY: storeParameter('summary'),
     DESCRIPTION: storeParameter('description'),
     URL: storeParameter('url'),
-    UID: storeParameter('uid'),
+    // The UID is the key of the component in the result, so it stays a plain string even
+    // with (X-) parameters, which RFC 5545 defines none of for UID
+    UID(value, parameters, curr) {
+      return storeParameter('uid')(value, [], curr);
+    },
     LOCATION: storeParameter('location'),
     DTSTART(value, parameters, curr, stack, line) {
       // If already defined, this is a duplicate for this event
