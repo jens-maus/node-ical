@@ -291,6 +291,9 @@ const plainUrl: string | undefined = validEvent.url;
 const summaryWithNumbers: ical.ParameterValue = {params: {'X-COUNT': 1, 'X-FLAG': true, 'X-ID': '007'}, val: 'Planning'};
 const parameterPrimitive: ical.ParameterPrimitive = 1;
 
+// Test: an organizer's extra parameters can be numbers and booleans, like an attendee's
+const organizerWithNumbers: ical.Organizer = {params: {CN: 'Jane', 'X-NUM': 1, 'X-FLAG': true}, val: 'mailto:jane@example.com'};
+
 // Test: a journal entry can have more than one description
 const journalWithDescriptions: ical.VJournal = {...validJournal, description: ['First line', {params: {LANGUAGE: 'en'}, val: 'Second'}]};
 

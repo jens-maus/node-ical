@@ -607,9 +607,9 @@ export type Organizer = ParameterValue<string, {
     */
   'SCHEDULE-AGENT'?: string;
   /**
-    Allow additional parameters from parseParameters()
+    Allow additional parameters from parseParameters(), which can be numbers or booleans
     */
-  [key: string]: string | undefined;
+  [key: string]: ParameterPrimitive | undefined;
 }>;
 
 export type Attendee = ParameterValue<string, {
