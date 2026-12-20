@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import {describe, it} from 'mocha';
+import ical from 'node-ical';
+
+// Accumulating many CATEGORIES lines must stay linear (issue #622). The old
+// code rebuilt the array on every line with a spread copy, i.e. O(n^2), which
+// let a crafted feed block the event loop for tens of seconds.
+
+function parseCategories(lines) {
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'BEGIN:VEVENT',
+    'UID:issue-622-categories@node-ical.test',
+    'DTSTART:20260101T100000Z',
+    ...lines,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+  return ical.sync.parseICS(ics)['issue-622-categories@node-ical.test'].categories;
+}
+
+describe('issue #622: CATEGORIES accumulation', () => {
+  it('preserves values from multiple CATEGORIES lines in order', () => {
+    const categories = parseCategories([
+      'CATEGORIES:alpha,beta',
+      'CATEGORIES:gamma',
+      'CATEGORIES:delta,epsilon',
+    ]);
+    assert.deepEqual(categories, ['alpha', 'beta', 'gamma', 'delta', 'epsilon']);
+  });
+
+  it('preserves escaped commas and whitespace across lines', () => {
+    const categories = parseCategories([
+      String.raw`CATEGORIES:one\,two, three`,
+      'CATEGORIES:four',
+    ]);
+    assert.deepEqual(categories, ['one,two', 'three', 'four']);
+  });
+
+  it('keeps an empty CATEGORIES line harmless', () => {
+    const categories = parseCategories([
+      'CATEGORIES:alpha',
+      'CATEGORIES:',
+      'CATEGORIES:beta',
+    ]);
+    assert.deepEqual(categories, ['alpha', 'beta']);
+  });
+
+  it('accumulates a large number of CATEGORIES lines in linear time', () => {
+    const count = 40_000;
+    const lines = Array.from({length: count}, (_, i) => `CATEGORIES:cat${i}`);
+
+    const start = performance.now();
+    const categories = parseCategories(lines);
+    const elapsed = performance.now() - start;
+
+    assert.equal(categories.length, count);
+    assert.equal(categories[0], 'cat0');
+    assert.equal(categories[count - 1], `cat${count - 1}`);
+    // The quadratic implementation needs several seconds for 40k lines here;
+    // the linear one stays well below 500 ms. The bound is deliberately loose
+    // so CI jitter cannot fail it while still catching an O(n^2) regression.
+    assert.ok(elapsed < 500, `expected linear accumulation, took ${elapsed.toFixed(1)}ms for ${count} lines`);
+  });
+});
