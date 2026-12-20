@@ -292,52 +292,58 @@ function parseContentLine(parser, line, ctx, stack) {
 }
 
 /**
- * Collect the lines of all VTIMEZONE blocks, nested blocks included.
+ * Collect the VTIMEZONE blocks of the input, nested blocks included.
  * @param {Iterable<string>} contentLines - Unfolded content lines
- * @returns {string[]} The lines from each BEGIN:VTIMEZONE to its END:VTIMEZONE
+ * @returns {string[][]} The lines of each block from its BEGIN:VTIMEZONE to its END:VTIMEZONE
  */
-function collectVtimezoneLines(contentLines) {
-  const lines = [];
+function collectVtimezoneBlocks(contentLines) {
+  const blocks = [];
+  let block;
   let depth = 0;
   for (const line of contentLines) {
     const upper = line.trim().toUpperCase();
-    if (depth === 0) {
+    if (!block) {
       if (upper === 'BEGIN:VTIMEZONE') {
+        block = [line];
         depth = 1;
-        lines.push(line);
+        blocks.push(block);
       }
 
       continue;
     }
 
-    lines.push(line);
+    block.push(line);
     if (upper.startsWith('BEGIN:')) {
       depth++;
-    } else if (upper.startsWith('END:')) {
-      depth--;
+    } else if (upper.startsWith('END:') && --depth === 0) {
+      block = undefined;
     }
   }
 
-  return lines;
+  return blocks;
 }
 
 /**
  * Let a parse find a VTIMEZONE that comes after the event using it. The input is read again
  * for its VTIMEZONE blocks only when a TZID is not found among the blocks read so far. They
- * are parsed with the built-in handlers, so handlers a caller added run only once per line.
+ * are parsed with the built-in handlers, so handlers a caller added run only once per line,
+ * and each block on its own: a block the built-in handlers reject is left out.
  * @param {Array} stack - Parser stack of this parse
  * @param {function(): Iterable<string>} readContentLines - Reads the unfolded input from the start
  */
 function registerLaterVtimezones(stack, readContentLines) {
   registerVtimezoneLoader(stack, () => {
-    const lines = collectVtimezoneLines(readContentLines());
-    if (lines.length === 0) {
-      return [];
-    }
-
     const parser = {objectHandlers: builtInObjectHandlers, handleObject: ical.handleObject};
-    const data = parseContentLines(parser, ['BEGIN:VCALENDAR', ...lines, 'END:VCALENDAR'], {}, []);
-    return Object.values(data).filter(component => component?.type === 'VTIMEZONE');
+    const parseBlock = lines => {
+      try {
+        const data = parseContentLines(parser, ['BEGIN:VCALENDAR', ...lines, 'END:VCALENDAR'], {}, []);
+        return Object.values(data).filter(component => component?.type === 'VTIMEZONE');
+      } catch {
+        return [];
+      }
+    };
+
+    return collectVtimezoneBlocks(readContentLines()).flatMap(block => parseBlock(block));
   });
 }
 

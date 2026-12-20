@@ -381,6 +381,80 @@ describe('custom TZID with its own VTIMEZONE', () => {
     }
   });
 
+  it('skips a later VTIMEZONE that the built-in handlers reject', () => {
+    const builtInDtstart = ical.objectHandlers.DTSTART;
+    // A caller that drops a second DTSTART instead of failing
+    ical.objectHandlers.DTSTART = (value, parameters, curr, stack, line) => (
+      curr.start === undefined ? builtInDtstart(value, parameters, curr, stack, line) : curr
+    );
+
+    try {
+      const data = ical.sync.parseICS([
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        'UID:rejected-zone@node-ical.test',
+        'DTSTAMP:20260101T000000Z',
+        'DTSTART;TZID=Later Zone:20260410T100000',
+        'END:VEVENT',
+        'BEGIN:VTIMEZONE',
+        'TZID:Broken Zone',
+        'BEGIN:STANDARD',
+        'DTSTART:19700101T000000',
+        'DTSTART:19710101T000000',
+        'TZOFFSETFROM:+0300',
+        'TZOFFSETTO:+0300',
+        'END:STANDARD',
+        'END:VTIMEZONE',
+        'BEGIN:VTIMEZONE',
+        'TZID:Later Zone',
+        'BEGIN:STANDARD',
+        'DTSTART:19700101T000000',
+        'TZOFFSETFROM:+0500',
+        'TZOFFSETTO:+0500',
+        'END:STANDARD',
+        'END:VTIMEZONE',
+        'END:VCALENDAR',
+      ].join('\r\n'));
+
+      assert.equal(data['rejected-zone@node-ical.test'].start.toISOString(), '2026-04-10T05:00:00.000Z');
+    } finally {
+      ical.objectHandlers.DTSTART = builtInDtstart;
+    }
+  });
+
+  it('applies the earlier fixed offset before a change in the same year', () => {
+    // No IANA zone has these offsets, so the VTIMEZONE resolves to fixed offsets
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VTIMEZONE',
+      'TZID:Private/Quarter',
+      'BEGIN:STANDARD',
+      'DTSTART:20110327T020000',
+      'TZOFFSETFROM:+0015',
+      'TZOFFSETTO:+0115',
+      'END:STANDARD',
+      'BEGIN:STANDARD',
+      'DTSTART:20141026T020000',
+      'TZOFFSETFROM:+0115',
+      'TZOFFSETTO:+0215',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+    ];
+    for (const [index, start] of ['20130601T100000', '20140601T100000', '20141201T100000'].entries()) {
+      lines.push('BEGIN:VEVENT', `UID:quarter-${index}@node-ical.test`, 'DTSTAMP:20260101T000000Z', `DTSTART;TZID=Private/Quarter:${start}`, 'END:VEVENT');
+    }
+
+    lines.push('END:VCALENDAR');
+
+    inEachHostZone(zone => {
+      const data = ical.sync.parseICS(lines.join('\r\n'));
+      const starts = [0, 1, 2].map(index => data[`quarter-${index}@node-ical.test`].start.toISOString());
+      assert.deepEqual(starts, ['2013-06-01T08:45:00.000Z', '2014-06-01T08:45:00.000Z', '2014-12-01T07:45:00.000Z'], zone);
+    });
+  });
+
   it('reads an Outlook TZID like " 1" through its VTIMEZONE (test_with_int_tzid.ics)', () => {
     inEachHostZone(zone => {
       const data = ical.sync.parseFile('./test/fixtures/test_with_int_tzid.ics');
