@@ -25,7 +25,7 @@ function inEachHostZone(callback) {
   }
 }
 
-function parseEasternEuropean(tzid, {daylightStart = '19700329T030000', standardFrom = '+0300'}, start) {
+function parseEasternEuropean(tzid, {daylightStart = '19700329T030000', standardFrom = '+0300', ruleSuffix = ''}, start) {
   const data = ical.sync.parseICS([
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -33,13 +33,13 @@ function parseEasternEuropean(tzid, {daylightStart = '19700329T030000', standard
     `TZID:${tzid}`,
     'BEGIN:STANDARD',
     'DTSTART:19701025T040000',
-    'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
+    `RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU${ruleSuffix}`,
     `TZOFFSETFROM:${standardFrom}`,
     'TZOFFSETTO:+0200',
     'END:STANDARD',
     'BEGIN:DAYLIGHT',
     `DTSTART:${daylightStart}`,
-    'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+    `RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU${ruleSuffix}`,
     'TZOFFSETFROM:+0200',
     'TZOFFSETTO:+0300',
     'END:DAYLIGHT',
@@ -107,6 +107,85 @@ describe('custom TZID with its own VTIMEZONE', () => {
         }
       }
     });
+  });
+
+  it('reads a negative BYMONTHDAY next to an ordinal BYDAY', () => {
+    const start = parseEasternEuropean('GMT +0200 (Standard) / GMT +0300 (Daylight)', {ruleSuffix: ';BYMONTHDAY=-7,-6,-5,-4,-3,-2,-1'}, '20260410T100000');
+    assert.equal(start.toISOString(), '2026-04-10T07:00:00.000Z');
+  });
+
+  it('resolves each EXDATE value of one property for its own year', () => {
+    // A zone without DST that moved from +04:00 to +03:00 in 2014
+    const data = ical.sync.parseICS([
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VTIMEZONE',
+      'TZID:Private/Moscow',
+      'BEGIN:STANDARD',
+      'DTSTART:20110327T020000',
+      'TZOFFSETFROM:+0300',
+      'TZOFFSETTO:+0400',
+      'END:STANDARD',
+      'BEGIN:STANDARD',
+      'DTSTART:20141026T020000',
+      'TZOFFSETFROM:+0400',
+      'TZOFFSETTO:+0300',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+      'BEGIN:VEVENT',
+      'UID:moscow@node-ical.test',
+      'DTSTAMP:20260101T000000Z',
+      'DTSTART;TZID=Private/Moscow:20130601T100000',
+      'RRULE:FREQ=YEARLY;COUNT=3',
+      'EXDATE;TZID=Private/Moscow:20130601T100000,20150601T100000',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n'));
+
+    const exdates = Object.keys(data['moscow@node-ical.test'].exdate).filter(key => key.includes('T'));
+    assert.deepEqual(exdates, ['2013-06-01T06:00:00.000Z', '2015-06-01T07:00:00.000Z']);
+  });
+
+  it('runs a handler added to objectHandlers once when it reads a later VTIMEZONE', () => {
+    const tzidValues = [];
+    ical.objectHandlers.TZID = (value, parameters, curr) => {
+      tzidValues.push(value);
+      curr.tzid = value;
+      return curr;
+    };
+
+    try {
+      const data = ical.sync.parseICS([
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        'UID:later-zone@node-ical.test',
+        'DTSTAMP:20260101T000000Z',
+        'DTSTART;TZID=Later Zone:20260410T100000',
+        'END:VEVENT',
+        'BEGIN:VTIMEZONE',
+        'TZID:Later Zone',
+        'BEGIN:STANDARD',
+        'DTSTART:19701025T040000',
+        'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
+        'TZOFFSETFROM:+0300',
+        'TZOFFSETTO:+0200',
+        'END:STANDARD',
+        'BEGIN:DAYLIGHT',
+        'DTSTART:19700329T030000',
+        'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+        'TZOFFSETFROM:+0200',
+        'TZOFFSETTO:+0300',
+        'END:DAYLIGHT',
+        'END:VTIMEZONE',
+        'END:VCALENDAR',
+      ].join('\r\n'));
+
+      assert.equal(data['later-zone@node-ical.test'].start.toISOString(), '2026-04-10T07:00:00.000Z');
+      assert.deepEqual(tzidValues, ['Later Zone']);
+    } finally {
+      delete ical.objectHandlers.TZID;
+    }
   });
 
   it('uses the DTSTART of a block without RRULE as its transition', () => {

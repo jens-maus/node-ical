@@ -323,18 +323,19 @@ function collectVtimezoneLines(contentLines) {
 
 /**
  * Let a parse find a VTIMEZONE that comes after the event using it. The input is read again
- * for its VTIMEZONE blocks only when a TZID is not found among the blocks read so far.
- * @param {object} parser - The ical object
+ * for its VTIMEZONE blocks only when a TZID is not found among the blocks read so far. They
+ * are parsed with the built-in handlers, so handlers a caller added run only once per line.
  * @param {Array} stack - Parser stack of this parse
  * @param {function(): Iterable<string>} readContentLines - Reads the unfolded input from the start
  */
-function registerLaterVtimezones(parser, stack, readContentLines) {
+function registerLaterVtimezones(stack, readContentLines) {
   registerVtimezoneLoader(stack, () => {
     const lines = collectVtimezoneLines(readContentLines());
     if (lines.length === 0) {
       return [];
     }
 
+    const parser = {objectHandlers: builtInObjectHandlers, handleObject: ical.handleObject};
     const data = parseContentLines(parser, ['BEGIN:VCALENDAR', ...lines, 'END:VCALENDAR'], {}, []);
     return Object.values(data).filter(component => component?.type === 'VTIMEZONE');
   });
@@ -545,7 +546,7 @@ const ical = {
     ctx ||= {};
     stack ||= [];
     const contentLines = unfoldLines(linesFrom(lines, startIndex));
-    registerLaterVtimezones(this, stack, () => unfoldLines(linesFrom(lines, startIndex)));
+    registerLaterVtimezones(stack, () => unfoldLines(linesFrom(lines, startIndex)));
 
     if (batchSize > 0) {
       const parsing = parseContentLinesBatched(this, contentLines, batchSize, ctx, stack);
@@ -617,7 +618,7 @@ const ical = {
 
     const contentLines = unfoldLines(splitLines(text));
     const stack = [];
-    registerLaterVtimezones(this, stack, () => unfoldLines(splitLines(text)));
+    registerLaterVtimezones(stack, () => unfoldLines(splitLines(text)));
 
     if (cb) {
       // Async mode: start on the next turn of the event loop and parse in batches
@@ -631,6 +632,9 @@ const ical = {
     return parseContentLines(this, contentLines, {}, stack);
   },
 };
+
+// The handlers as shipped, before a caller adds or replaces any in objectHandlers
+const builtInObjectHandlers = {...ical.objectHandlers};
 
 const {objectHandlers} = ical;
 const handleObject = ical.handleObject.bind(ical);
