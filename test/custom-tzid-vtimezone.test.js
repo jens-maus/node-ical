@@ -109,6 +109,36 @@ describe('custom TZID with its own VTIMEZONE', () => {
     });
   });
 
+  it('uses the DTSTART of a block without RRULE as its transition', () => {
+    inEachHostZone(zone => {
+      const data = ical.sync.parseICS([
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VTIMEZONE',
+        'TZID:My Zone',
+        'BEGIN:DAYLIGHT',
+        'DTSTART:20260329T030000',
+        'TZOFFSETFROM:+0200',
+        'TZOFFSETTO:+0300',
+        'END:DAYLIGHT',
+        'BEGIN:STANDARD',
+        'DTSTART:20261025T040000',
+        'TZOFFSETFROM:+0300',
+        'TZOFFSETTO:+0200',
+        'END:STANDARD',
+        'END:VTIMEZONE',
+        'BEGIN:VEVENT',
+        'UID:no-rrule@node-ical.test',
+        'DTSTAMP:20260101T000000Z',
+        'DTSTART;TZID=My Zone:20260410T100000',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'));
+
+      assert.equal(data['no-rrule@node-ical.test'].start.toISOString(), '2026-04-10T07:00:00.000Z', zone);
+    });
+  });
+
   it('does not reuse the zone of a VTIMEZONE with other transitions', () => {
     // Only the offset the standard rule changes from differs, so no zone matches the
     // transitions and the first zone with the same offsets is used, whatever came before
