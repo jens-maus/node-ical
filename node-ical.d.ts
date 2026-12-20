@@ -301,6 +301,11 @@ type CalendarComponentCommon = {
   exdate?: Record<string, DateWithTimeZone>;
 };
 
+// Omit loses named fields on components with a string index signature.
+type RecurrenceOverride<T> = {
+  [K in keyof T as Exclude<K, 'recurrences'>]: T[K];
+};
+
 export type VEvent = CalendarComponentCommon & BaseComponent & {
   type: 'VEVENT';
   // RFC 5545 required fields (override optional from CalendarComponentCommon)
@@ -333,7 +338,7 @@ export type VEvent = CalendarComponentCommon & BaseComponent & {
      * // Access recurrence by specific time
      * const override = event.recurrences?.['2024-07-15T14:00:00.000Z'];
      */
-  recurrences?: Record<string, Omit<VEvent, 'recurrences'>>;
+  recurrences?: Record<string, RecurrenceOverride<VEvent>>;
   alarms?: VAlarm[];
 };
 
@@ -391,7 +396,7 @@ export type VTodo = CalendarComponentCommon & BaseComponent & {
      * Modified instances of recurring todos (RECURRENCE-ID overrides).
      * Uses dual-key approach (date and ISO timestamp).
      */
-  recurrences?: Record<string, Omit<VTodo, 'recurrences'>>;
+  recurrences?: Record<string, RecurrenceOverride<VTodo>>;
   alarms?: VAlarm[];
 };
 
@@ -418,7 +423,7 @@ export type VJournal = CalendarComponentCommon & BaseComponent & {
      * Modified instances of recurring journals (RECURRENCE-ID overrides).
      * Uses dual-key approach (date and ISO timestamp).
      */
-  recurrences?: Record<string, Omit<VJournal, 'recurrences'>>;
+  recurrences?: Record<string, RecurrenceOverride<VJournal>>;
 };
 
 /**

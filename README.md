@@ -281,6 +281,8 @@ const override = event.recurrences?.['2024-07-15'];
 const preciseOverride = event.recurrences?.['2024-07-15T14:00:00.000Z'];
 ```
 
+In TypeScript, each override keeps the fields of its event, todo, or journal without a nested `recurrences` map.
+
 ### Expanding recurring events
 
 For convenience, node-ical provides `expandRecurringEvent()` to expand recurring events into individual instances with proper handling of EXDATE, RECURRENCE-ID, and DST transitions:
