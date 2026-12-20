@@ -6,7 +6,8 @@ import ical from 'node-ical';
 // A TZID that is no IANA or Windows name and no offset label is resolved through its own
 // VTIMEZONE block, so the result does not depend on the time zone of the host
 
-const HOST_ZONES = ['Etc/UTC', 'Europe/Berlin', 'America/New_York', 'Asia/Tokyo'];
+// Antarctica/Troll changes by two hours at 01:00 UTC, so 02:30 local time does not exist there
+const HOST_ZONES = ['Etc/UTC', 'Europe/Berlin', 'America/New_York', 'Asia/Tokyo', 'Antarctica/Troll'];
 
 function inEachHostZone(callback) {
   const previousTZ = process.env.TZ;
@@ -22,6 +23,36 @@ function inEachHostZone(callback) {
       process.env.TZ = previousTZ;
     }
   }
+}
+
+function parseEasternEuropean(tzid, {daylightStart = '19700329T030000', standardFrom = '+0300'}, start) {
+  const data = ical.sync.parseICS([
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VTIMEZONE',
+    `TZID:${tzid}`,
+    'BEGIN:STANDARD',
+    'DTSTART:19701025T040000',
+    'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
+    `TZOFFSETFROM:${standardFrom}`,
+    'TZOFFSETTO:+0200',
+    'END:STANDARD',
+    'BEGIN:DAYLIGHT',
+    `DTSTART:${daylightStart}`,
+    'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+    'TZOFFSETFROM:+0200',
+    'TZOFFSETTO:+0300',
+    'END:DAYLIGHT',
+    'END:VTIMEZONE',
+    'BEGIN:VEVENT',
+    'UID:eu-east@node-ical.test',
+    'DTSTAMP:20260101T000000Z',
+    `DTSTART;TZID="${tzid}":${start}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n'));
+
+  return data['eu-east@node-ical.test'].start;
 }
 
 describe('custom TZID with its own VTIMEZONE', () => {
@@ -64,41 +95,26 @@ describe('custom TZID with its own VTIMEZONE', () => {
   it('picks a zone that changes its offset on the same days as the VTIMEZONE', () => {
     // +02:00/+03:00 with EU rules: Africa/Cairo has the same January and July offsets, but
     // starts DST four weeks later, so 10 April would be read an hour off
-    const vtimezone = tzid => [
-      'BEGIN:VTIMEZONE',
-      `TZID:${tzid}`,
-      'BEGIN:STANDARD',
-      'DTSTART:19701025T040000',
-      'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
-      'TZOFFSETFROM:+0300',
-      'TZOFFSETTO:+0200',
-      'END:STANDARD',
-      'BEGIN:DAYLIGHT',
-      'DTSTART:19700329T030000',
-      'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
-      'TZOFFSETFROM:+0200',
-      'TZOFFSETTO:+0300',
-      'END:DAYLIGHT',
-      'END:VTIMEZONE',
-    ];
-
     inEachHostZone(zone => {
       for (const tzid of ['GMT +0200 (Standard) / GMT +0300 (Daylight)', 'Customized Time Zone']) {
-        const data = ical.sync.parseICS([
-          'BEGIN:VCALENDAR',
-          'VERSION:2.0',
-          ...vtimezone(tzid),
-          'BEGIN:VEVENT',
-          'UID:eu-east@node-ical.test',
-          'DTSTAMP:20260101T000000Z',
-          `DTSTART;TZID="${tzid}":20260410T100000`,
-          'END:VEVENT',
-          'END:VCALENDAR',
-        ].join('\r\n'));
-
-        assert.equal(data['eu-east@node-ical.test'].start.toISOString(), '2026-04-10T07:00:00.000Z', `${zone}, ${tzid}`);
+        // The daylight rule as usual, at 04:00 like the standard rule, and in a year whose
+        // 02:30 does not exist on some hosts
+        for (const daylightStart of ['19700329T030000', '19700329T040000', '20260329T023000']) {
+          const label = `${zone}, ${tzid}, ${daylightStart}`;
+          assert.equal(parseEasternEuropean(tzid, {daylightStart}, '20260410T100000').toISOString(), '2026-04-10T07:00:00.000Z', label);
+          // Still summer time on the morning of the change back, unlike in Beirut (DST ends at 00:00)
+          assert.equal(parseEasternEuropean(tzid, {daylightStart}, '20261025T020000').toISOString(), '2026-10-24T23:00:00.000Z', label);
+        }
       }
     });
+  });
+
+  it('does not reuse the zone of a VTIMEZONE with other transitions', () => {
+    // Only the offset the standard rule changes from differs, so no zone matches the
+    // transitions and the first zone with the same offsets is used, whatever came before
+    const tzid = 'GMT +0200 (Standard) / GMT +0300 (Daylight)';
+    assert.equal(parseEasternEuropean(tzid, {}, '20260410T100000').toISOString(), '2026-04-10T07:00:00.000Z');
+    assert.equal(parseEasternEuropean(tzid, {standardFrom: '+0400'}, '20260410T100000').tz, 'Africa/Cairo');
   });
 
   it('reads an Outlook TZID like " 1" through its VTIMEZONE (test_with_int_tzid.ics)', () => {
