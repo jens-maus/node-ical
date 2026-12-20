@@ -250,7 +250,7 @@ export type VAlarm = BaseComponent & {
   type: 'VALARM';
   action: 'AUDIO' | 'DISPLAY' | 'EMAIL' | 'PROCEDURE';
   trigger: Trigger;
-  description?: string;
+  description?: ParameterValue;
   /**
      * https://www.kanzaki.com/docs/ical/repeat.html
      */
@@ -268,7 +268,7 @@ export type VAlarm = BaseComponent & {
   /**
      * For action = email
      */
-  summary?: string;
+  summary?: ParameterValue;
 
   /**
      * For action = email
@@ -291,8 +291,11 @@ type CalendarComponentCommon = {
   datetype?: DateType;
   created?: DateWithTimeZone;
   lastmodified?: DateWithTimeZone;
-  class?: Class;
-  url?: string;
+  class?: ParameterValue<Class>;
+  /**
+    Often comes with VALUE=URI, then as `{params: {VALUE: 'URI'}, val}`
+    */
+  url?: ParameterValue;
   organizer?: Organizer;
   attendee?: Attendee[] | Attendee;
   categories?: string[];
@@ -321,10 +324,10 @@ export type VEvent = CalendarComponentCommon & BaseComponent & {
     */
   location?: ParameterValue;
   end?: DateWithTimeZone;
-  transparency?: Transparency;
+  transparency?: ParameterValue<Transparency>;
   completion?: string;
   geo?: any;
-  status?: VEventStatus;
+  status?: ParameterValue<VEventStatus>;
   /**
      * Modified instances of recurring events (RECURRENCE-ID overrides).
      * Uses dual-key approach for RFC 5545 compliance:
@@ -387,7 +390,7 @@ export type VTodo = CalendarComponentCommon & BaseComponent & {
     Percentage of task completion (0-100)
     */
   completion?: string;
-  status?: VTodoStatus;
+  status?: ParameterValue<VTodoStatus>;
   /**
     Task priority (0 = undefined, 1 = highest, 9 = lowest)
     */
@@ -411,14 +414,18 @@ export type VTodo = CalendarComponentCommon & BaseComponent & {
    *   console.log(`Description: ${journal.description}`);
    * });
    */
-export type VJournal = CalendarComponentCommon & BaseComponent & {
+export type VJournal = Omit<CalendarComponentCommon, 'description'> & BaseComponent & {
   type: 'VJOURNAL';
   // RFC 5545 required fields (override optional from CalendarComponentCommon)
   uid: string;
   dtstamp: DateWithTimeZone;
   // VJournal-specific fields
   method?: Method;
-  status?: VJournalStatus;
+  status?: ParameterValue<VJournalStatus>;
+  /**
+    RFC 5545 allows more than one DESCRIPTION in a journal entry; they come as an array
+    */
+  description?: ParameterValue | ParameterValue[];
   /**
      * Modified instances of recurring journals (RECURRENCE-ID overrides).
      * Uses dual-key approach (date and ISO timestamp).
@@ -541,6 +548,11 @@ export type TimeZoneDef = {
 };
 
 /**
+   * A parameter value as node-ical returns it: a string, or a number or boolean when it looks like one.
+   */
+export type ParameterPrimitive = string | number | boolean;
+
+/**
    * A property value that may include iCalendar parameters.
    *
    * When an iCalendar property has parameters (e.g., `SUMMARY;LANGUAGE=de:Restmuell`),
@@ -558,8 +570,11 @@ export type TimeZoneDef = {
    * const title = typeof event.summary === 'string'
    *   ? event.summary
    *   : event.summary.val;
+   *
+   * Parameter values that look like a number or TRUE/FALSE come back as a number or boolean
+   * (`X-COUNT=1` gives `1`), others as the string written (`X-ID=007` gives `'007'`).
    */
-export type ParameterValue<T = string, P = Record<string, string>> = T | {
+export type ParameterValue<T = string, P = Record<string, ParameterPrimitive>> = T | {
   /**
     The actual property value
     */
