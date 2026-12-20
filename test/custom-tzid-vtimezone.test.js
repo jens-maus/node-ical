@@ -147,6 +147,63 @@ describe('custom TZID with its own VTIMEZONE', () => {
     assert.equal(parseEasternEuropean(tzid, {standardFrom: '+0400'}, '20260410T100000').tz, 'Africa/Cairo');
   });
 
+  it('finds a VTIMEZONE that comes after the event using it', async () => {
+    const calendar = tzid => [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:vtimezone-after@node-ical.test',
+      'DTSTAMP:20260101T000000Z',
+      `DTSTART;TZID="${tzid}":20260105T100000`,
+      'RRULE:FREQ=DAILY;COUNT=3',
+      `EXDATE;TZID="${tzid}":20260106T100000`,
+      'END:VEVENT',
+      'BEGIN:VTIMEZONE',
+      `TZID:${tzid}`,
+      'BEGIN:STANDARD',
+      'DTSTART:19701025T030000',
+      'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
+      'TZOFFSETFROM:+0200',
+      'TZOFFSETTO:+0100',
+      'END:STANDARD',
+      'BEGIN:DAYLIGHT',
+      'DTSTART:19700329T020000',
+      'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+      'TZOFFSETFROM:+0100',
+      'TZOFFSETTO:+0200',
+      'END:DAYLIGHT',
+      'END:VTIMEZONE',
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+    const previousTZ = process.env.TZ;
+    try {
+      for (const zone of HOST_ZONES) {
+        process.env.TZ = zone;
+        for (const tzid of ['GMT +0100 (Standard) / GMT +0200 (Daylight)', 'Customized Time Zone']) {
+          const label = `${zone}, ${tzid}`;
+          const text = calendar(tzid);
+          // eslint-disable-next-line no-await-in-loop -- one host zone at a time, as TZ is process-wide
+          const results = [ical.sync.parseICS(text), await ical.async.parseICS(text), ical.parseLines(text.split('\r\n'))];
+
+          for (const data of results) {
+            const event = data['vtimezone-after@node-ical.test'];
+            assert.equal(event.start.toISOString(), '2026-01-05T09:00:00.000Z', label);
+            assert.deepEqual(Object.keys(event.exdate), ['2026-01-06', '2026-01-06T09:00:00.000Z'], label);
+            // The VTIMEZONE read in advance does not show up in the result a second time
+            assert.equal(Object.values(data).filter(component => component.type === 'VTIMEZONE').length, 1, label);
+          }
+        }
+      }
+    } finally {
+      if (previousTZ === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTZ;
+      }
+    }
+  });
+
   it('reads an Outlook TZID like " 1" through its VTIMEZONE (test_with_int_tzid.ics)', () => {
     inEachHostZone(zone => {
       const data = ical.sync.parseFile('./test/fixtures/test_with_int_tzid.ics');
