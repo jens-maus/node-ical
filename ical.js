@@ -632,16 +632,24 @@ const ical = {
     const stack = [];
     registerLaterVtimezones(stack, () => unfoldLines(splitLines(text)));
 
+    // A handler may keep the stack, which must not keep the input reachable after the parse
     if (cb) {
       // Async mode: start on the next turn of the event loop and parse in batches
       setImmediate(() => {
-        settleCallback(parseContentLinesBatched(this, contentLines, PARSE_BATCH_SIZE, {}, stack), cb);
+        const parsing = parseContentLinesBatched(this, contentLines, PARSE_BATCH_SIZE, {}, stack).finally(() => {
+          releaseVtimezoneLoader(stack);
+        });
+        settleCallback(parsing, cb);
       });
       return;
     }
 
     // Sync mode: parse all at once (no batching)
-    return parseContentLines(this, contentLines, {}, stack);
+    try {
+      return parseContentLines(this, contentLines, {}, stack);
+    } finally {
+      releaseVtimezoneLoader(stack);
+    }
   },
 };
 

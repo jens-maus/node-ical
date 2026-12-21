@@ -458,6 +458,80 @@ describe('custom TZID with its own VTIMEZONE', () => {
     });
   });
 
+  it('keeps the offset before a single fixed change and inside the gap it opens', () => {
+    // No IANA zone has these offsets, so the VTIMEZONE resolves to fixed offsets
+    const parse = (changes, starts) => {
+      const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VTIMEZONE', 'TZID:Private/Gap'];
+      for (const [start, from, to] of changes) {
+        lines.push('BEGIN:STANDARD', `DTSTART:${start}`, `TZOFFSETFROM:${from}`, `TZOFFSETTO:${to}`, 'END:STANDARD');
+      }
+
+      lines.push('END:VTIMEZONE');
+      for (const [index, start] of starts.entries()) {
+        lines.push('BEGIN:VEVENT', `UID:gap-${index}@node-ical.test`, 'DTSTAMP:20260101T000000Z', `DTSTART;TZID=Private/Gap:${start}`, 'END:VEVENT');
+      }
+
+      lines.push('END:VCALENDAR');
+      const data = ical.sync.parseICS(lines.join('\r\n'));
+      return starts.map((start, index) => data[`gap-${index}@node-ical.test`].start.toISOString());
+    };
+
+    inEachHostZone(zone => {
+      // A single change: before it, the offset it changes from
+      assert.deepEqual(
+        parse([['20141026T020030', '+0545', '+0645']], ['20130601T100000', '20150601T100000']),
+        ['2013-06-01T04:15:00.000Z', '2015-06-01T03:15:00.000Z'],
+        zone,
+      );
+
+      // 02:00:45 does not exist after the change at 02:00:30, so it is read with the earlier
+      // offset; 03:01 comes after the gap
+      assert.deepEqual(
+        parse([['20110327T020000', '+0445', '+0545'], ['20141026T020030', '+0545', '+0645']], ['20141026T020015', '20141026T020045', '20141026T030100']),
+        ['2014-10-25T20:15:15.000Z', '2014-10-25T20:15:45.000Z', '2014-10-25T20:16:00.000Z'],
+        zone,
+      );
+    });
+  });
+
+  it('does not keep the input reachable through a stack a handler keeps', async () => {
+    const builtInSummary = ical.objectHandlers.SUMMARY;
+    let keptStack;
+    ical.objectHandlers.SUMMARY = (value, parameters, curr, stack) => {
+      keptStack = stack;
+      return builtInSummary(value, parameters, curr, stack);
+    };
+
+    const text = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:kept-by-handler@node-ical.test',
+      'DTSTAMP:20260101T000000Z',
+      'SUMMARY:Kept',
+      'DTSTART;TZID=Later Zone:20260410T100000',
+      'END:VEVENT',
+      'BEGIN:VTIMEZONE',
+      'TZID:Later Zone',
+      'BEGIN:STANDARD',
+      'DTSTART:19700101T000000',
+      'TZOFFSETFROM:+0500',
+      'TZOFFSETTO:+0500',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+    try {
+      for (const data of [ical.sync.parseICS(text), await ical.async.parseICS(text)]) {
+        assert.equal(data['kept-by-handler@node-ical.test'].start.toISOString(), '2026-04-10T05:00:00.000Z');
+        assert.equal(findVtimezoneInStack(keptStack, 'Later Zone'), undefined);
+      }
+    } finally {
+      ical.objectHandlers.SUMMARY = builtInSummary;
+    }
+  });
+
   it('does not keep the input reachable through a stack passed to parseLines', () => {
     const stack = [];
     const lines = [
