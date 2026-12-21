@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import {describe, it} from 'mocha';
+import {findVtimezoneInStack} from '../lib/ical-parser-utils.js';
 import ical from 'node-ical';
 
 // A TZID that is no IANA or Windows name and no offset label is resolved through its own
@@ -423,26 +424,28 @@ describe('custom TZID with its own VTIMEZONE', () => {
     }
   });
 
-  it('applies the earlier fixed offset before a change in the same year', () => {
+  it('applies the fixed offset that holds at the date, also between changes in one year', () => {
     // No IANA zone has these offsets, so the VTIMEZONE resolves to fixed offsets
+    const change = (start, from, to) => ['BEGIN:STANDARD', `DTSTART:${start}`, `TZOFFSETFROM:${from}`, `TZOFFSETTO:${to}`, 'END:STANDARD'];
     const lines = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
       'BEGIN:VTIMEZONE',
       'TZID:Private/Quarter',
-      'BEGIN:STANDARD',
-      'DTSTART:20110327T020000',
-      'TZOFFSETFROM:+0015',
-      'TZOFFSETTO:+0115',
-      'END:STANDARD',
-      'BEGIN:STANDARD',
-      'DTSTART:20141026T020000',
-      'TZOFFSETFROM:+0115',
-      'TZOFFSETTO:+0215',
-      'END:STANDARD',
+      ...change('20141026T020030', '+0215', '+0315'),
+      ...change('20110327T020000', '+0015', '+0115'),
+      ...change('20140330T020000', '+0115', '+0215'),
       'END:VTIMEZONE',
     ];
-    for (const [index, start] of ['20130601T100000', '20140601T100000', '20141201T100000'].entries()) {
+    const expected = {
+      '20100601T100000': '2010-06-01T09:45:00.000Z', // Before the first change
+      '20130601T100000': '2013-06-01T08:45:00.000Z',
+      '20140201T100000': '2014-02-01T08:45:00.000Z',
+      '20140601T100000': '2014-06-01T07:45:00.000Z',
+      '20141026T020015': '2014-10-25T23:45:15.000Z', // 15 seconds before the last change
+      '20141201T100000': '2014-12-01T06:45:00.000Z',
+    };
+    for (const [index, start] of Object.keys(expected).entries()) {
       lines.push('BEGIN:VEVENT', `UID:quarter-${index}@node-ical.test`, 'DTSTAMP:20260101T000000Z', `DTSTART;TZID=Private/Quarter:${start}`, 'END:VEVENT');
     }
 
@@ -450,9 +453,36 @@ describe('custom TZID with its own VTIMEZONE', () => {
 
     inEachHostZone(zone => {
       const data = ical.sync.parseICS(lines.join('\r\n'));
-      const starts = [0, 1, 2].map(index => data[`quarter-${index}@node-ical.test`].start.toISOString());
-      assert.deepEqual(starts, ['2013-06-01T08:45:00.000Z', '2014-06-01T08:45:00.000Z', '2014-12-01T07:45:00.000Z'], zone);
+      const starts = Object.keys(expected).map((start, index) => data[`quarter-${index}@node-ical.test`].start.toISOString());
+      assert.deepEqual(starts, Object.values(expected), zone);
     });
+  });
+
+  it('does not keep the input reachable through a stack passed to parseLines', () => {
+    const stack = [];
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:kept-stack@node-ical.test',
+      'DTSTAMP:20260101T000000Z',
+      'DTSTART;TZID=Later Zone:20260410T100000',
+      'END:VEVENT',
+      'BEGIN:VTIMEZONE',
+      'TZID:Later Zone',
+      'BEGIN:STANDARD',
+      'DTSTART:19700101T000000',
+      'TZOFFSETFROM:+0500',
+      'TZOFFSETTO:+0500',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+      'END:VCALENDAR',
+    ];
+    const data = ical.parseLines(lines, 0, {}, stack);
+    assert.equal(data['kept-stack@node-ical.test'].start.toISOString(), '2026-04-10T05:00:00.000Z');
+
+    // A later lookup on the same stack no longer finds the blocks of the finished parse
+    assert.equal(findVtimezoneInStack(stack, 'Later Zone'), undefined);
   });
 
   it('reads an Outlook TZID like " 1" through its VTIMEZONE (test_with_int_tzid.ics)', () => {

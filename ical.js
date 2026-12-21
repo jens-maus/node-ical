@@ -17,6 +17,7 @@ import {
   createComponentParameterHandlers,
   createExdateParameterFactory,
   registerVtimezoneLoader,
+  releaseVtimezoneLoader,
 } from './lib/ical-parser-utils.js';
 import {Temporal} from './lib/temporal.js';
 import tzUtil from './lib/tz-utils.js';
@@ -554,8 +555,11 @@ const ical = {
     const contentLines = unfoldLines(linesFrom(lines, startIndex));
     registerLaterVtimezones(stack, () => unfoldLines(linesFrom(lines, startIndex)));
 
+    // A stack the caller keeps must not keep the input reachable after the parse
     if (batchSize > 0) {
-      const parsing = parseContentLinesBatched(this, contentLines, batchSize, ctx, stack);
+      const parsing = parseContentLinesBatched(this, contentLines, batchSize, ctx, stack).finally(() => {
+        releaseVtimezoneLoader(stack);
+      });
       if (cb) {
         settleCallback(parsing, cb);
       } else {
@@ -581,6 +585,8 @@ const ical = {
       // Call the callback outside the try block so an error it throws is not reported to it
       cb(error, {});
       return;
+    } finally {
+      releaseVtimezoneLoader(stack);
     }
 
     if (cb) {
