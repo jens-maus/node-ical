@@ -372,7 +372,7 @@ Each library may display timezones differently, but the recurrence logic is the 
 
 node-ical includes full TypeScript type definitions. See [`examples/example-typescript.ts`](./examples/example-typescript.ts) for a complete example showing type-safe access to calendar properties, including the `vcalendar` object for accessing calendar-level metadata like `WR-CALNAME`.
 
-A property that has parameters comes back as `{params, val}` instead of a plain value, for example `URL;VALUE=URI:https://example.com` as `{params: {VALUE: 'URI'}, val: 'https://example.com'}`. The typings describe this as `ParameterValue<T>` for `summary`, `description`, `location`, `url`, `status`, `transparency` and `class`, and for the `summary` and `description` of an alarm, so check the shape before reading the value:
+A property that has parameters comes back as `{params, val}` instead of a plain value, except when its only parameter is `VALUE=TEXT` or `CHARSET=UTF-8`. For example, `URL;VALUE=URI:https://example.com` as `{params: {VALUE: 'URI'}, val: 'https://example.com'}`. The typings describe this as `ParameterValue<T>` for `summary`, `description`, `location`, `url`, `status`, `transparency` and `class`, and for the `summary` and `description` of an alarm, so check the shape before reading the value:
 
 ```ts
 const url = typeof event.url === 'object' ? event.url.val : event.url;
