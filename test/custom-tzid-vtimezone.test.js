@@ -595,6 +595,30 @@ describe('custom TZID with its own VTIMEZONE', () => {
     assert.deepEqual(instances.map(instance => instance.start.toISOString()), ['2013-06-01T06:00:00.000Z', '2014-06-01T06:00:00.000Z', '2015-06-01T07:00:00.000Z']);
   });
 
+  it('does not take a zone with further changes for a single fixed change', () => {
+    // Africa/Casablanca has +01:00 in January and July since 2018, but +00:00 during Ramadan
+    const data = ical.sync.parseICS([
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VTIMEZONE',
+      'TZID:Customized Time Zone',
+      'BEGIN:STANDARD',
+      'DTSTART:20180617T020000',
+      'TZOFFSETFROM:+0000',
+      'TZOFFSETTO:+0100',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+      'BEGIN:VEVENT',
+      'UID:ramadan@node-ical.test',
+      'DTSTAMP:20260101T000000Z',
+      'DTSTART;TZID="Customized Time Zone":20260301T100000',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n'));
+
+    assert.equal(data['ramadan@node-ical.test'].start.toISOString(), '2026-03-01T09:00:00.000Z');
+  });
+
   it('keeps the offset before the first fixed change where the zone found has another one', () => {
     const data = ical.sync.parseICS([
       'BEGIN:VCALENDAR',
@@ -646,8 +670,13 @@ describe('custom TZID with its own VTIMEZONE', () => {
     ].join('\r\n');
 
     try {
-      for (const data of [ical.sync.parseICS(text), await ical.async.parseICS(text)]) {
+      // Check each parse before the next one replaces the kept stack
+      for (const parse of [() => ical.sync.parseICS(text), () => ical.async.parseICS(text)]) {
+        keptStack = undefined;
+        // eslint-disable-next-line no-await-in-loop -- one parse at a time, as both set keptStack
+        const data = await parse();
         assert.equal(data['kept-by-handler@node-ical.test'].start.toISOString(), '2026-04-10T05:00:00.000Z');
+        assert.ok(keptStack);
         assert.equal(findVtimezoneInStack(keptStack, 'Later Zone'), undefined);
       }
     } finally {
