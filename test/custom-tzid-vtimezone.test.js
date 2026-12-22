@@ -491,7 +491,70 @@ describe('custom TZID with its own VTIMEZONE', () => {
         ['2014-10-25T20:15:15.000Z', '2014-10-25T20:15:45.000Z', '2014-10-25T20:16:00.000Z'],
         zone,
       );
+
+      // A gap across the end of a month
+      assert.deepEqual(
+        parse([['20140430T233000', '+0545', '+0645']], ['20140501T000000', '20140501T003100']),
+        ['2014-04-30T18:15:00.000Z', '2014-04-30T17:46:00.000Z'],
+        zone,
+      );
     });
+  });
+
+  it('reads the RDATE values of an observance as further changes', () => {
+    // Fixed offsets that change on each DTSTART and RDATE
+    const data = ical.sync.parseICS([
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VTIMEZONE',
+      'TZID:Private/Rdate',
+      'BEGIN:STANDARD',
+      'DTSTART:20141026T030000',
+      'RDATE:20161030T030000',
+      'TZOFFSETFROM:+0200',
+      'TZOFFSETTO:+0100',
+      'END:STANDARD',
+      'BEGIN:STANDARD',
+      'DTSTART:20140330T020000',
+      'RDATE:20160327T020000',
+      'TZOFFSETFROM:+0100',
+      'TZOFFSETTO:+0200',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+      ...['20150601T100000', '20160601T100000', '20161201T100000'].flatMap((start, index) => [
+        'BEGIN:VEVENT', `UID:rdate-${index}@node-ical.test`, 'DTSTAMP:20260101T000000Z', `DTSTART;TZID=Private/Rdate:${start}`, 'END:VEVENT',
+      ]),
+      'END:VCALENDAR',
+    ].join('\r\n'));
+
+    const starts = [0, 1, 2].map(index => data[`rdate-${index}@node-ical.test`].start.toISOString());
+    assert.deepEqual(starts, ['2015-06-01T09:00:00.000Z', '2016-06-01T08:00:00.000Z', '2016-12-01T09:00:00.000Z']);
+  });
+
+  it('gives a series a zone that follows a single fixed change', () => {
+    const data = ical.sync.parseICS([
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VTIMEZONE',
+      'TZID:Customized Time Zone',
+      'BEGIN:STANDARD',
+      'DTSTART:20141026T020000',
+      'TZOFFSETFROM:+0400',
+      'TZOFFSETTO:+0300',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+      'BEGIN:VEVENT',
+      'UID:single-change@node-ical.test',
+      'DTSTAMP:20260101T000000Z',
+      'DTSTART;TZID="Customized Time Zone":20130601T100000',
+      'RRULE:FREQ=YEARLY;COUNT=3',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n'));
+
+    const instances = ical.expandRecurringEvent(data['single-change@node-ical.test'], {from: new Date('2013-01-01T00:00:00Z'), to: new Date('2016-01-01T00:00:00Z')});
+    // 10:00 at +04:00 until October 2014, at +03:00 after
+    assert.deepEqual(instances.map(instance => instance.start.toISOString()), ['2013-06-01T06:00:00.000Z', '2014-06-01T06:00:00.000Z', '2015-06-01T07:00:00.000Z']);
   });
 
   it('does not keep the input reachable through a stack a handler keeps', async () => {
