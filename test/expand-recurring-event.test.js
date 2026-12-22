@@ -295,6 +295,29 @@ describe('expandRecurringEvent', () => {
       }
     });
 
+    it('should keep four-digit years in EXDATE date keys before year 1000', () => {
+      const ics = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Test//early year EXDATE//EN',
+        'BEGIN:VEVENT',
+        'UID:early-year@test',
+        'DTSTAMP:20240101T000000Z',
+        'DTSTART;VALUE=DATE:00010101',
+        'RRULE:FREQ=WEEKLY;COUNT=3',
+        'EXDATE:00010108T000000',
+        'EXDATE;VALUE=DATE:00010115',
+        'SUMMARY:Early series',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n');
+      const event = Object.values(ical.sync.parseICS(ics)).find(item => item.uid === 'early-year@test');
+
+      assert.ok(event.exdate['0001-01-08'], 'floating EXDATE key 0001-01-08');
+      assert.ok(event.exdate['0001-01-15'], 'DATE EXDATE key 0001-01-15');
+      assert.strictEqual(event.exdate['1-01-08'], undefined);
+    });
+
     it('should exclude timed event instance when EXDATE crosses UTC midnight due to DST offset (PST UTC-8)', () => {
       // Weekly event at 16:00 America/Los_Angeles.
       // After the PDT→PST switch on Nov 5 2023, 16:00 PST = 2023-11-09T00:00:00Z —
