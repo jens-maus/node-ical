@@ -498,6 +498,9 @@ describe('custom TZID with its own VTIMEZONE', () => {
         ['2014-04-30T18:15:00.000Z', '2014-04-30T17:46:00.000Z'],
         zone,
       );
+
+      // Years before 100 keep their order
+      assert.deepEqual(parse([['01000101T000000', '+0545', '+0645']], ['00990601T100000']), ['0099-06-01T04:15:00.000Z'], zone);
     });
   });
 
@@ -531,6 +534,41 @@ describe('custom TZID with its own VTIMEZONE', () => {
     assert.deepEqual(starts, ['2015-06-01T09:00:00.000Z', '2016-06-01T08:00:00.000Z', '2016-12-01T09:00:00.000Z']);
   });
 
+  it('does not let an RDATE take the place of the yearly rule of its block', () => {
+    const parse = rdate => ical.sync.parseICS([
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VTIMEZONE',
+      'TZID:Private/Levant',
+      'BEGIN:STANDARD',
+      'DTSTART:19701025T000000',
+      'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
+      ...rdate,
+      'TZOFFSETFROM:+0300',
+      'TZOFFSETTO:+0200',
+      'END:STANDARD',
+      'BEGIN:DAYLIGHT',
+      'DTSTART:19700329T030000',
+      'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+      'TZOFFSETFROM:+0200',
+      'TZOFFSETTO:+0300',
+      'END:DAYLIGHT',
+      'END:VTIMEZONE',
+      'BEGIN:VEVENT',
+      'UID:levant@node-ical.test',
+      'DTSTAMP:20260101T000000Z',
+      'DTSTART;TZID=Private/Levant:20180601T100000',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n'))['levant@node-ical.test'].start;
+
+    // The RDATE repeats a change of the rule, so the zone stays the same
+    const withRdate = parse(['RDATE:20161030T000000']);
+    const withoutRdate = parse([]);
+    assert.equal(withRdate.toISOString(), '2018-06-01T07:00:00.000Z');
+    assert.equal(withRdate.tz, withoutRdate.tz);
+  });
+
   it('gives a series a zone that follows a single fixed change', () => {
     const data = ical.sync.parseICS([
       'BEGIN:VCALENDAR',
@@ -555,6 +593,28 @@ describe('custom TZID with its own VTIMEZONE', () => {
     const instances = ical.expandRecurringEvent(data['single-change@node-ical.test'], {from: new Date('2013-01-01T00:00:00Z'), to: new Date('2016-01-01T00:00:00Z')});
     // 10:00 at +04:00 until October 2014, at +03:00 after
     assert.deepEqual(instances.map(instance => instance.start.toISOString()), ['2013-06-01T06:00:00.000Z', '2014-06-01T06:00:00.000Z', '2015-06-01T07:00:00.000Z']);
+  });
+
+  it('keeps the offset before the first fixed change where the zone found has another one', () => {
+    const data = ical.sync.parseICS([
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VTIMEZONE',
+      'TZID:Private/One',
+      'BEGIN:STANDARD',
+      'DTSTART:20141026T020000',
+      'TZOFFSETFROM:+0400',
+      'TZOFFSETTO:+0300',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+      ...['20100115T100000', '20100715T100000'].flatMap((start, index) => [
+        'BEGIN:VEVENT', `UID:before-${index}@node-ical.test`, 'DTSTAMP:20260101T000000Z', `DTSTART;TZID=Private/One:${start}`, 'END:VEVENT',
+      ]),
+      'END:VCALENDAR',
+    ].join('\r\n'));
+
+    // +04:00 before the change, also in January 2010, when the zone that follows it was at +03:00
+    assert.deepEqual([0, 1].map(index => data[`before-${index}@node-ical.test`].start.toISOString()), ['2010-01-15T06:00:00.000Z', '2010-07-15T06:00:00.000Z']);
   });
 
   it('does not keep the input reachable through a stack a handler keeps', async () => {
