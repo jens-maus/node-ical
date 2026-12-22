@@ -1,5 +1,6 @@
 import assert from 'node:assert';
 import path from 'node:path';
+import process from 'node:process';
 import {fileURLToPath} from 'node:url';
 import {describe, it} from 'mocha';
 import ical from 'node-ical';
@@ -220,6 +221,78 @@ describe('expandRecurringEvent', () => {
 
       assert.ok(!starts.has('2026-02-18'), 'EXDATE day (2026-02-18) should be excluded');
       assert.ok(starts.has('2026-02-17'), 'Previous day (2026-02-17) should still be included');
+    });
+
+    it('should key floating EXDATE and RECURRENCE-ID values by their written date in any host timezone', () => {
+      // A floating DATE-TIME (no TZID, no "Z") is parsed in the host timezone, so its
+      // date key must come from local date parts, not from the UTC date of that instant.
+      const ics = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Test//floating EXDATE//EN',
+        'BEGIN:VEVENT',
+        'UID:floating-allday@test',
+        'DTSTAMP:20240101T000000Z',
+        'DTSTART;VALUE=DATE:20240101',
+        'DTEND;VALUE=DATE:20240102',
+        'RRULE:FREQ=WEEKLY;COUNT=4',
+        'EXDATE:20240108T000000',
+        'SUMMARY:All-day series',
+        'END:VEVENT',
+        'BEGIN:VEVENT',
+        'UID:floating-allday@test',
+        'DTSTAMP:20240101T000000Z',
+        'RECURRENCE-ID:20240115T000000',
+        'DTSTART;VALUE=DATE:20240116',
+        'DTEND;VALUE=DATE:20240117',
+        'SUMMARY:Moved',
+        'END:VEVENT',
+        'BEGIN:VEVENT',
+        'UID:floating-timed@test',
+        'DTSTAMP:20240101T000000Z',
+        'DTSTART:20240101T230000',
+        'DTEND:20240101T233000',
+        'RRULE:FREQ=DAILY;COUNT=3',
+        'EXDATE:20240102T230000',
+        'SUMMARY:Late series',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n');
+      const localDay = date => [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, '0'),
+        String(date.getDate()).padStart(2, '0'),
+      ].join('-');
+
+      const previousTZ = process.env.TZ;
+      try {
+        for (const zone of ['Etc/UTC', 'Europe/Berlin', 'Pacific/Auckland', 'America/New_York']) {
+          process.env.TZ = zone;
+          const events = Object.values(ical.sync.parseICS(ics));
+          const allDay = events.find(event => event.uid === 'floating-allday@test');
+          const timed = events.find(event => event.uid === 'floating-timed@test');
+
+          assert.ok(allDay.exdate['2024-01-08'], `${zone}: EXDATE key 2024-01-08`);
+          assert.ok(allDay.recurrences['2024-01-15'], `${zone}: RECURRENCE-ID key 2024-01-15`);
+          assert.ok(timed.exdate['2024-01-02'], `${zone}: EXDATE key 2024-01-02`);
+
+          const instances = ical.expandRecurringEvent(allDay, {
+            from: new Date(2023, 11, 31),
+            to: new Date(2024, 0, 31),
+          });
+          assert.deepStrictEqual(
+            instances.map(instance => localDay(instance.start)),
+            ['2024-01-01', '2024-01-16', '2024-01-22'],
+            `${zone}: expanded all-day instances`,
+          );
+        }
+      } finally {
+        if (previousTZ === undefined) {
+          delete process.env.TZ;
+        } else {
+          process.env.TZ = previousTZ;
+        }
+      }
     });
 
     it('should exclude timed event instance when EXDATE crosses UTC midnight due to DST offset (PST UTC-8)', () => {
