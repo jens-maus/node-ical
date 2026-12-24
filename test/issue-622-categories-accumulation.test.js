@@ -61,6 +61,19 @@ describe('issue #622: CATEGORIES accumulation', () => {
     assert.deepEqual(parseCategories(['categories;LANGUAGE=en:', 'CATEGORIES:beta']), ['beta']);
   });
 
+  it('does not change a list of categories a caller passed in', () => {
+    const shared = Object.freeze(['alpha']);
+    const first = {categories: shared};
+    const second = {categories: shared};
+
+    ical.handleObject('CATEGORIES', 'beta', [], first, [], 'CATEGORIES:beta');
+    ical.handleObject('CATEGORIES', 'gamma', [], first, [], 'CATEGORIES:gamma');
+
+    assert.deepEqual(first.categories, ['alpha', 'beta', 'gamma']);
+    assert.deepEqual(second.categories, ['alpha']);
+    assert.deepEqual(shared, ['alpha']);
+  });
+
   it('accumulates a large number of CATEGORIES lines in linear time', () => {
     const count = 40_000;
     const lines = Array.from({length: count}, (_, i) => `CATEGORIES:cat${i}`);
