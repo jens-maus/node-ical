@@ -55,8 +55,10 @@ describe('issue #622: CATEGORIES accumulation', () => {
     ]);
     assert.deepEqual(categories, ['alpha', 'beta', 'gamma']);
 
-    // An empty lower-case line adds no category
+    // An empty lower-case line adds no category, one with parameters adds its text
     assert.deepEqual(parseCategories(['categories:', 'CATEGORIES:beta']), ['beta']);
+    assert.deepEqual(parseCategories(['categories;LANGUAGE=en:alpha', 'CATEGORIES:beta']), ['alpha', 'beta']);
+    assert.deepEqual(parseCategories(['categories;LANGUAGE=en:', 'CATEGORIES:beta']), ['beta']);
   });
 
   it('accumulates a large number of CATEGORIES lines in linear time', () => {
