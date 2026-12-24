@@ -72,6 +72,15 @@ describe('issue #622: CATEGORIES accumulation', () => {
     assert.deepEqual(first.categories, ['alpha', 'beta', 'gamma']);
     assert.deepEqual(second.categories, ['alpha']);
     assert.deepEqual(shared, ['alpha']);
+
+    // A list the handler made for one component and a caller reused in another
+    const made = {};
+    ical.handleObject('CATEGORIES', 'alpha', [], made, [], 'CATEGORIES:alpha');
+    const reused = {categories: Object.freeze(made.categories)};
+    ical.handleObject('CATEGORIES', 'beta', [], reused, [], 'CATEGORIES:beta');
+
+    assert.deepEqual(reused.categories, ['alpha', 'beta']);
+    assert.deepEqual(made.categories, ['alpha']);
   });
 
   it('accumulates a large number of CATEGORIES lines in linear time', () => {
