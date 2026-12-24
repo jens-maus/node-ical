@@ -46,6 +46,16 @@ describe('issue #622: CATEGORIES accumulation', () => {
     assert.deepEqual(categories, ['alpha', 'beta']);
   });
 
+  it('keeps a lower-case categories line that comes first', () => {
+    // The generic handler stores the lower-case line as a string, and the
+    // CATEGORIES handler adds to it
+    const categories = parseCategories([
+      'categories:alpha',
+      'CATEGORIES:beta,gamma',
+    ]);
+    assert.deepEqual(categories, ['alpha', 'beta', 'gamma']);
+  });
+
   it('accumulates a large number of CATEGORIES lines in linear time', () => {
     const count = 40_000;
     const lines = Array.from({length: count}, (_, i) => `CATEGORIES:cat${i}`);
