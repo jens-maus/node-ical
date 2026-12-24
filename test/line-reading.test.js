@@ -61,6 +61,19 @@ describe('line reading', () => {
     assert.equal(fromString.cr.comment, 'e');
   });
 
+  it('keeps a value with a U+2028 or U+2029 separator in it', () => {
+    const event = ical.parseICS(vcalendar(vevent(
+      'separator',
+      'SUMMARY:Line 1\u{2028}Line 2',
+      'DESCRIPTION:Part 1\u{2029}Part 2',
+      'LOCATION;LANGUAGE=en:Room 1\u{2028}Floor 2',
+    ))).separator;
+
+    assert.equal(event.summary, 'Line 1\u{2028}Line 2');
+    assert.equal(event.description, 'Part 1\u{2029}Part 2');
+    assert.deepEqual(event.location, {params: {LANGUAGE: 'en'}, val: 'Room 1\u{2028}Floor 2'});
+  });
+
   it('joins folded lines that continue with a space or a tab', () => {
     const event = ical.parseICS(vcalendar(vevent('folded', 'SUMMARY:Hello', ' wor', '\tld', 'DESCRIPTION:x', ' '))).folded;
 

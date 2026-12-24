@@ -16,6 +16,8 @@ import {
   createDateParameterFactory,
   createComponentParameterHandlers,
   createExdateParameterFactory,
+  registerVtimezoneLoader,
+  releaseVtimezoneLoader,
 } from './lib/ical-parser-utils.js';
 import {Temporal} from './lib/temporal.js';
 import tzUtil from './lib/tz-utils.js';
@@ -183,8 +185,9 @@ const exdateParameter = createExdateParameterFactory({
 // Default batch size for async parsing to prevent event loop blocking
 const PARSE_BATCH_SIZE = 2000;
 
-// A content line: name, optional ;parameters and the value after the first unquoted colon
-const CONTENT_LINE = new RegExp(String.raw`^((?:\w|-)+)((?:;(?:\w|-)+=${PARAMETER_VALUE})*):(.*)$`, 'v');
+// A content line: name, optional ;parameters and the value after the first unquoted colon.
+// The value is any text but CR and LF, so it may hold U+2028 and U+2029, which "." does not match.
+const CONTENT_LINE = new RegExp(String.raw`^((?:\w|-)+)((?:;(?:\w|-)+=${PARAMETER_VALUE})*):([^\r\n]*)$`, 'v');
 // One ;name=value parameter of a matched content line
 const PARAMETER = new RegExp(String.raw`;((?:\w|-)+=${PARAMETER_VALUE})`, 'gv');
 
@@ -287,6 +290,62 @@ function parseContentLine(parser, line, ctx, stack) {
   const parameters = Array.from(parameterString.matchAll(PARAMETER), parameter => parameter[1]);
 
   return parser.handleObject(name, value, parameters, ctx, stack, line) || {};
+}
+
+/**
+ * Collect the VTIMEZONE blocks of the input, nested blocks included.
+ * @param {Iterable<string>} contentLines - Unfolded content lines
+ * @returns {string[][]} The lines of each block from its BEGIN:VTIMEZONE to its END:VTIMEZONE
+ */
+function collectVtimezoneBlocks(contentLines) {
+  const blocks = [];
+  let block;
+  let depth = 0;
+  for (const line of contentLines) {
+    const upper = line.trim().toUpperCase();
+    if (!block) {
+      if (upper === 'BEGIN:VTIMEZONE') {
+        block = [line];
+        depth = 1;
+        blocks.push(block);
+      }
+
+      continue;
+    }
+
+    block.push(line);
+    if (upper.startsWith('BEGIN:')) {
+      depth++;
+    } else if (upper.startsWith('END:') && --depth === 0) {
+      block = undefined;
+    }
+  }
+
+  return blocks;
+}
+
+/**
+ * Let a parse find a VTIMEZONE that comes after the event using it. The input is read again
+ * for its VTIMEZONE blocks only when a TZID is not found among the blocks read so far. They
+ * are parsed with the built-in handlers, so handlers a caller added run only once per line,
+ * and each block on its own: a block the built-in handlers reject is left out.
+ * @param {Array} stack - Parser stack of this parse
+ * @param {function(): Iterable<string>} readContentLines - Reads the unfolded input from the start
+ */
+function registerLaterVtimezones(stack, readContentLines) {
+  registerVtimezoneLoader(stack, () => {
+    const parser = {objectHandlers: builtInObjectHandlers, handleObject: ical.handleObject};
+    const parseBlock = lines => {
+      try {
+        const data = parseContentLines(parser, ['BEGIN:VCALENDAR', ...lines, 'END:VCALENDAR'], {}, []);
+        return Object.values(data).filter(component => component?.type === 'VTIMEZONE');
+      } catch {
+        return [];
+      }
+    };
+
+    return collectVtimezoneBlocks(readContentLines()).flatMap(block => parseBlock(block));
+  });
 }
 
 function finishParsing(ctx) {
@@ -405,7 +464,11 @@ const ical = {
     SUMMARY: storeParameter('summary'),
     DESCRIPTION: storeParameter('description'),
     URL: storeParameter('url'),
-    UID: storeParameter('uid'),
+    // The UID is the key of the component in the result, so it stays a plain string even
+    // with (X-) parameters, which RFC 5545 defines none of for UID
+    UID(value, parameters, curr) {
+      return storeParameter('uid')(value, [], curr);
+    },
     LOCATION: storeParameter('location'),
     DTSTART(value, parameters, curr, stack, line) {
       // If already defined, this is a duplicate for this event
@@ -494,9 +557,13 @@ const ical = {
     ctx ||= {};
     stack ||= [];
     const contentLines = unfoldLines(linesFrom(lines, startIndex));
+    registerLaterVtimezones(stack, () => unfoldLines(linesFrom(lines, startIndex)));
 
+    // A stack the caller keeps must not keep the input reachable after the parse
     if (batchSize > 0) {
-      const parsing = parseContentLinesBatched(this, contentLines, batchSize, ctx, stack);
+      const parsing = parseContentLinesBatched(this, contentLines, batchSize, ctx, stack).finally(() => {
+        releaseVtimezoneLoader(stack);
+      });
       if (cb) {
         settleCallback(parsing, cb);
       } else {
@@ -522,6 +589,8 @@ const ical = {
       // Call the callback outside the try block so an error it throws is not reported to it
       cb(error, {});
       return;
+    } finally {
+      releaseVtimezoneLoader(stack);
     }
 
     if (cb) {
@@ -564,19 +633,32 @@ const ical = {
     }
 
     const contentLines = unfoldLines(splitLines(text));
+    const stack = [];
+    registerLaterVtimezones(stack, () => unfoldLines(splitLines(text)));
 
+    // A handler may keep the stack, which must not keep the input reachable after the parse
     if (cb) {
       // Async mode: start on the next turn of the event loop and parse in batches
       setImmediate(() => {
-        settleCallback(parseContentLinesBatched(this, contentLines, PARSE_BATCH_SIZE, {}, []), cb);
+        const parsing = parseContentLinesBatched(this, contentLines, PARSE_BATCH_SIZE, {}, stack).finally(() => {
+          releaseVtimezoneLoader(stack);
+        });
+        settleCallback(parsing, cb);
       });
       return;
     }
 
     // Sync mode: parse all at once (no batching)
-    return parseContentLines(this, contentLines, {}, []);
+    try {
+      return parseContentLines(this, contentLines, {}, stack);
+    } finally {
+      releaseVtimezoneLoader(stack);
+    }
   },
 };
+
+// The handlers as shipped, before a caller adds or replaces any in objectHandlers
+const builtInObjectHandlers = {...ical.objectHandlers};
 
 const {objectHandlers} = ical;
 const handleObject = ical.handleObject.bind(ical);

@@ -25,11 +25,16 @@ const npmOptions = {shell: process.platform === 'win32'};
 // Consumers may still be on TypeScript 5.x or already on the native TypeScript 7 compiler
 const typescriptVersions = ['5.9.3', '7.0.2'];
 
+// `npm pack` and `npx tsc` can take well over the global 8s mocha timeout (notably on Windows).
+// Set it per hook/test: a suite-level `.timeout()` after `describe()` comes too late to apply.
+const slowTimeout = 60_000;
+
 describe('published package type compatibility', () => {
   let temporaryRoot;
   let packageDirectory;
 
-  before(() => {
+  before(function () {
+    this.timeout(slowTimeout);
     temporaryRoot = mkdtempSync(path.join(tmpdir(), 'node-ical-types-'));
     packageDirectory = path.join(temporaryRoot, 'package');
     const packageOutput = execFileSync(npmCommand, [
@@ -75,7 +80,8 @@ describe('published package type compatibility', () => {
   });
 
   for (const version of typescriptVersions) {
-    it(`resolves ESM and CJS types with TypeScript ${version}`, () => {
+    it(`resolves ESM and CJS types with TypeScript ${version}`, function () {
+      this.timeout(slowTimeout);
       execFileSync(npxCommand, [
         '--yes',
         `--package=typescript@${version}`,
@@ -85,4 +91,4 @@ describe('published package type compatibility', () => {
       ], {cwd: packageDirectory, stdio: 'pipe', ...npmOptions});
     });
   }
-}).timeout(60_000);
+});

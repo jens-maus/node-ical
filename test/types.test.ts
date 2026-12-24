@@ -40,8 +40,8 @@ const eventEnd: ical.DateWithTimeZone | undefined = validEvent.end;
 const eventDescription: ical.ParameterValue | undefined = validEvent.description;
 const eventOrganizer: ical.Organizer | undefined = validEvent.organizer;
 const eventSequence: number | undefined = validEvent.sequence;
-const eventClass: ical.Class | undefined = validEvent.class;
-const eventUrl: string | undefined = validEvent.url;
+const eventClass: ical.ParameterValue<ical.Class> | undefined = validEvent.class;
+const eventUrl: ical.ParameterValue | undefined = validEvent.url;
 const eventCreated: ical.DateWithTimeZone | undefined = validEvent.created;
 const eventLastmodified: ical.DateWithTimeZone | undefined = validEvent.lastmodified;
 
@@ -94,7 +94,7 @@ const todoStart: ical.DateWithTimeZone | undefined = validTodo.start;
 const todoDue: ical.DateWithTimeZone | undefined = validTodo.due;
 const todoCompleted: ical.DateWithTimeZone | undefined = validTodo.completed;
 const todoCompletion: string | undefined = validTodo.completion;
-const todoStatus: ical.VTodoStatus | undefined = validTodo.status;
+const todoStatus: ical.ParameterValue<ical.VTodoStatus> | undefined = validTodo.status;
 const todoPriority: number | undefined = validTodo.priority;
 
 // Test: VTodo with all optional fields
@@ -135,9 +135,9 @@ const journalDtstamp: Date = validJournal.dtstamp;
 
 // Test: VJournal optional fields can be undefined
 const journalSummary: ical.ParameterValue | undefined = validJournal.summary;
-const journalDescription: ical.ParameterValue | undefined = validJournal.description;
+const journalDescription: ical.ParameterValue | ical.ParameterValue[] | undefined = validJournal.description;
 const journalStart: ical.DateWithTimeZone | undefined = validJournal.start;
-const journalStatus: ical.VJournalStatus | undefined = validJournal.status;
+const journalStatus: ical.ParameterValue<ical.VJournalStatus> | undefined = validJournal.status;
 
 // Test: VJournal with all optional fields
 const fullJournal: ical.VJournal = {
@@ -239,8 +239,62 @@ for (const component of Object.values(calendarData)) {
   }
 }
 
+// Test: recurrence overrides retain component fields without nesting recurrences
+const movedEvent = Object.values(validEvent.recurrences ?? {})[0];
+const movedStart: Date | undefined = movedEvent?.start;
+const movedLocation: ical.ParameterValue | undefined = movedEvent?.location;
+const movedDue: ical.DateWithTimeZone | undefined = validTodo.recurrences?.['2024-07-15']?.due;
+const movedStatus: ical.ParameterValue<ical.VJournalStatus> | undefined = validJournal.recurrences?.['2024-07-15']?.status;
+// @ts-expect-error an override does not have its own typed recurrence map
+const nestedRecurrences: typeof validEvent.recurrences = movedEvent?.recurrences;
+
 // Test: attendee parameters that are not plain numbers or TRUE/FALSE stay strings
 const numberOfGuests: ical.Attendee = {val: 'mailto:a@example.com', params: {'X-NUM-GUESTS': 2, RSVP: true}};
 const textOfGuests: ical.Attendee = {val: 'mailto:a@example.com', params: {'X-NUM-GUESTS': '02', RSVP: '', PARTSTAT: ''}};
+
+// ============================================================================
+// Properties that can carry parameters (#620)
+// ============================================================================
+
+// Test: these properties accept the plain value and {params, val}
+const eventWithParameters: ical.VEvent = {
+  ...validEvent,
+  url: {params: {VALUE: 'URI'}, val: 'https://example.com/meeting'},
+  status: {params: {'X-REASON': 'moved'}, val: 'CONFIRMED'},
+  transparency: {params: {'X-NOTE': 1}, val: 'OPAQUE'},
+  class: {params: {'X-NOTE': 1}, val: 'PRIVATE'},
+};
+const todoWithParameters: ical.VTodo = {...validTodo, status: {params: {'X-NOTE': 1}, val: 'NEEDS-ACTION'}};
+const alarmWithParameters: ical.VAlarm = {
+  type: 'VALARM',
+  action: 'EMAIL',
+  trigger: '-PT15M',
+  attach: undefined,
+  summary: {params: {LANGUAGE: 'en-US'}, val: 'Reminder'},
+  description: {params: {LANGUAGE: 'en-US'}, val: 'Starts soon'},
+};
+
+// Test: the value type of a ParameterValue is kept
+// @ts-expect-error status must be a VEventStatus
+const invalidStatus: ical.VEvent = {...validEvent, status: {params: {}, val: 'MAYBE'}};
+
+// Test: the value narrows to a string on both sides
+function urlOf(event: ical.VEvent): string | undefined {
+  return typeof event.url === 'object' ? event.url.val : event.url;
+}
+
+// Test: a plain string no longer covers url or status
+// @ts-expect-error url can be {params, val}
+const plainUrl: string | undefined = validEvent.url;
+
+// Test: parameter values can be numbers and booleans
+const summaryWithNumbers: ical.ParameterValue = {params: {'X-COUNT': 1, 'X-FLAG': true, 'X-ID': '007'}, val: 'Planning'};
+const parameterPrimitive: ical.ParameterPrimitive = 1;
+
+// Test: an organizer's extra parameters can be numbers and booleans, like an attendee's
+const organizerWithNumbers: ical.Organizer = {params: {CN: 'Jane', 'X-NUM': 1, 'X-FLAG': true}, val: 'mailto:jane@example.com'};
+
+// Test: a journal entry can have more than one description
+const journalWithDescriptions: ical.VJournal = {...validJournal, description: ['First line', {params: {LANGUAGE: 'en'}, val: 'Second'}]};
 
 // If this file compiles, all type constraints are correct.

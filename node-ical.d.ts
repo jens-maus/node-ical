@@ -250,7 +250,7 @@ export type VAlarm = BaseComponent & {
   type: 'VALARM';
   action: 'AUDIO' | 'DISPLAY' | 'EMAIL' | 'PROCEDURE';
   trigger: Trigger;
-  description?: string;
+  description?: ParameterValue;
   /**
      * https://www.kanzaki.com/docs/ical/repeat.html
      */
@@ -268,7 +268,7 @@ export type VAlarm = BaseComponent & {
   /**
      * For action = email
      */
-  summary?: string;
+  summary?: ParameterValue;
 
   /**
      * For action = email
@@ -291,14 +291,22 @@ type CalendarComponentCommon = {
   datetype?: DateType;
   created?: DateWithTimeZone;
   lastmodified?: DateWithTimeZone;
-  class?: Class;
-  url?: string;
+  class?: ParameterValue<Class>;
+  /**
+    Often comes with VALUE=URI, then as `{params: {VALUE: 'URI'}, val}`
+    */
+  url?: ParameterValue;
   organizer?: Organizer;
   attendee?: Attendee[] | Attendee;
   categories?: string[];
   rrule?: RRule;
   recurrenceid?: DateWithTimeZone;
   exdate?: Record<string, DateWithTimeZone>;
+};
+
+// Omit loses named fields on components with a string index signature.
+type RecurrenceOverride<T> = {
+  [K in keyof T as Exclude<K, 'recurrences'>]: T[K];
 };
 
 export type VEvent = CalendarComponentCommon & BaseComponent & {
@@ -316,10 +324,10 @@ export type VEvent = CalendarComponentCommon & BaseComponent & {
     */
   location?: ParameterValue;
   end?: DateWithTimeZone;
-  transparency?: Transparency;
+  transparency?: ParameterValue<Transparency>;
   completion?: string;
   geo?: any;
-  status?: VEventStatus;
+  status?: ParameterValue<VEventStatus>;
   /**
      * Modified instances of recurring events (RECURRENCE-ID overrides).
      * Uses dual-key approach for RFC 5545 compliance:
@@ -333,7 +341,7 @@ export type VEvent = CalendarComponentCommon & BaseComponent & {
      * // Access recurrence by specific time
      * const override = event.recurrences?.['2024-07-15T14:00:00.000Z'];
      */
-  recurrences?: Record<string, Omit<VEvent, 'recurrences'>>;
+  recurrences?: Record<string, RecurrenceOverride<VEvent>>;
   alarms?: VAlarm[];
 };
 
@@ -382,7 +390,7 @@ export type VTodo = CalendarComponentCommon & BaseComponent & {
     Percentage of task completion (0-100)
     */
   completion?: string;
-  status?: VTodoStatus;
+  status?: ParameterValue<VTodoStatus>;
   /**
     Task priority (0 = undefined, 1 = highest, 9 = lowest)
     */
@@ -391,7 +399,7 @@ export type VTodo = CalendarComponentCommon & BaseComponent & {
      * Modified instances of recurring todos (RECURRENCE-ID overrides).
      * Uses dual-key approach (date and ISO timestamp).
      */
-  recurrences?: Record<string, Omit<VTodo, 'recurrences'>>;
+  recurrences?: Record<string, RecurrenceOverride<VTodo>>;
   alarms?: VAlarm[];
 };
 
@@ -406,19 +414,23 @@ export type VTodo = CalendarComponentCommon & BaseComponent & {
    *   console.log(`Description: ${journal.description}`);
    * });
    */
-export type VJournal = CalendarComponentCommon & BaseComponent & {
+export type VJournal = Omit<CalendarComponentCommon, 'description'> & BaseComponent & {
   type: 'VJOURNAL';
   // RFC 5545 required fields (override optional from CalendarComponentCommon)
   uid: string;
   dtstamp: DateWithTimeZone;
   // VJournal-specific fields
   method?: Method;
-  status?: VJournalStatus;
+  status?: ParameterValue<VJournalStatus>;
+  /**
+    RFC 5545 allows more than one DESCRIPTION in a journal entry; they come as an array
+    */
+  description?: ParameterValue | ParameterValue[];
   /**
      * Modified instances of recurring journals (RECURRENCE-ID overrides).
      * Uses dual-key approach (date and ISO timestamp).
      */
-  recurrences?: Record<string, Omit<VJournal, 'recurrences'>>;
+  recurrences?: Record<string, RecurrenceOverride<VJournal>>;
 };
 
 /**
@@ -536,6 +548,11 @@ export type TimeZoneDef = {
 };
 
 /**
+   * A parameter value as node-ical returns it: a string, or a number or boolean when it looks like one.
+   */
+export type ParameterPrimitive = string | number | boolean;
+
+/**
    * A property value that may include iCalendar parameters.
    *
    * When an iCalendar property has parameters (e.g., `SUMMARY;LANGUAGE=de:Restmuell`),
@@ -553,8 +570,11 @@ export type TimeZoneDef = {
    * const title = typeof event.summary === 'string'
    *   ? event.summary
    *   : event.summary.val;
+   *
+   * Parameter values that look like a number or TRUE/FALSE come back as a number or boolean
+   * (`X-COUNT=1` gives `1`), others as the string written (`X-ID=007` gives `'007'`).
    */
-export type ParameterValue<T = string, P = Record<string, string>> = T | {
+export type ParameterValue<T = string, P = Record<string, ParameterPrimitive>> = T | {
   /**
     The actual property value
     */
@@ -587,9 +607,9 @@ export type Organizer = ParameterValue<string, {
     */
   'SCHEDULE-AGENT'?: string;
   /**
-    Allow additional parameters from parseParameters()
+    Allow additional parameters from parseParameters(), which can be numbers or booleans
     */
-  [key: string]: string | undefined;
+  [key: string]: ParameterPrimitive | undefined;
 }>;
 
 export type Attendee = ParameterValue<string, {
