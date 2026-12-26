@@ -25,7 +25,7 @@ function inEachHostZone(callback) {
   }
 }
 
-// A daily series of four occurrences from Jan 6 to Jan 9, 2024, with Jan 8 excluded
+// A daily series of four occurrences, by default from Jan 6 to Jan 9, 2024, with Jan 8 excluded
 function expandStarts(dtstart, exdate = 'EXDATE;VALUE=DATE:20240108') {
   const data = ical.sync.parseICS([
     'BEGIN:VCALENDAR',
@@ -42,7 +42,7 @@ function expandStarts(dtstart, exdate = 'EXDATE;VALUE=DATE:20240108') {
 
   const instances = ical.expandRecurringEvent(data['date-exdate@node-ical.test'], {
     from: new Date('2024-01-01T00:00:00Z'),
-    to: new Date('2024-02-01T00:00:00Z'),
+    to: new Date('2025-01-01T00:00:00Z'),
   });
   return instances.map(instance => instance.start.toISOString());
 }
@@ -65,6 +65,24 @@ describe('DATE EXDATE on a timed series', () => {
       assert.deepEqual(
         expandStarts('DTSTART;TZID=Europe/Berlin:20240106T003000'),
         ['2024-01-05T23:30:00.000Z', '2024-01-06T23:30:00.000Z', '2024-01-08T23:30:00.000Z'],
+        zone,
+      );
+    });
+  });
+
+  it('ends the excluded day at the next midnight across both DST changes', () => {
+    inEachHostZone(zone => {
+      // March 31, 2024 has 23 hours in Berlin: the 00:30 occurrence on April 1 stays
+      assert.deepEqual(
+        expandStarts('DTSTART;TZID=Europe/Berlin:20240330T003000', 'EXDATE;VALUE=DATE:20240331').slice(0, 3),
+        ['2024-03-29T23:30:00.000Z', '2024-03-31T22:30:00.000Z', '2024-04-01T22:30:00.000Z'],
+        zone,
+      );
+
+      // October 27, 2024 has 25 hours in Berlin: the 23:30 occurrence on that day is excluded
+      assert.deepEqual(
+        expandStarts('DTSTART;TZID=Europe/Berlin:20241026T233000', 'EXDATE;VALUE=DATE:20241027').slice(0, 3),
+        ['2024-10-26T21:30:00.000Z', '2024-10-28T22:30:00.000Z', '2024-10-29T22:30:00.000Z'],
         zone,
       );
     });
