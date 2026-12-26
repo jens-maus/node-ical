@@ -17,12 +17,17 @@ UID:test-event-1
 END:VEVENT
 END:VCALENDAR`);
 
+function textOf(property: ical.ParameterValue | undefined): string | undefined {
+  return typeof property === 'object' ? property.val : property;
+}
+
 // Access VCALENDAR properties via vcalendar object
 if (data.vcalendar) {
-  // TypeScript knows these properties exist!
-  const calendarName: string | undefined = data.vcalendar['WR-CALNAME'];
-  const timezone: string | undefined = data.vcalendar['WR-TIMEZONE'];
-  const description: string | undefined = data.vcalendar['WR-CALDESC'];
+  // TypeScript knows these properties exist! With parameters, e.g. X-WR-CALNAME;LANGUAGE=en,
+  // a property is {params, val} instead of a plain string.
+  const calendarName: string | undefined = textOf(data.vcalendar['WR-CALNAME']);
+  const timezone: string | undefined = textOf(data.vcalendar['WR-TIMEZONE']);
+  const description: string | undefined = textOf(data.vcalendar['WR-CALDESC']);
   const {version} = data.vcalendar;
   const {method} = data.vcalendar;
 

@@ -380,6 +380,8 @@ const url = typeof event.url === 'object' ? event.url.val : event.url;
 
 Parameter values that look like a number or `TRUE`/`FALSE` come back as a number or boolean (`ParameterPrimitive`). The values themselves are not converted: `priority`, `completion` and `repeat` are strings such as `'5'`. A journal entry may have more than one `DESCRIPTION`, which then comes back as an array.
 
+The properties of the calendar itself are in `data.vcalendar`, also those with parameters: `REFRESH-INTERVAL;VALUE=DURATION:PT1H` becomes `data.vcalendar['refresh-interval']` with `{params: {VALUE: 'DURATION'}, val: 'PT1H'}`.
+
 ## Under the hood
 
 **Windows/IANA time zones**: node-ical maps Windows time zone IDs and common legacy display-name labels to IANA via a generated `windowsZones.json`. It’s built from CLDR (`windowsZones.xml`) and augmented with legacy aliases for resilience; see `build/README.md` for details.
