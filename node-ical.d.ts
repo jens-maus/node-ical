@@ -507,30 +507,36 @@ export type VFreebusy = BaseComponent & {
    *
    * Note: X-prefixed properties (e.g., X-WR-CALNAME) have the 'X-' prefix removed
    * by node-ical, so X-WR-CALNAME becomes WR-CALNAME in the parsed output.
+   * Like other properties, they come back as `{params, val}` when they have parameters.
    *
    * @example
    * const data = ical.parseICS(icsString);
    * const calendarName = data.vcalendar?.['WR-CALNAME'];
    * const timezone = data.vcalendar?.['WR-TIMEZONE'];
    */
-export type VCalendar = {
+export type VCalendar = BaseComponent & {
   type: 'VCALENDAR';
-  prodid?: string;
-  version?: string;
-  calscale?: 'GREGORIAN' | string;
-  method?: Method;
+  prodid?: ParameterValue;
+  version?: ParameterValue;
+  calscale?: ParameterValue;
+  method?: ParameterValue<Method>;
   /**
     Calendar name (X-WR-CALNAME in ICS file)
     */
-  'WR-CALNAME'?: string;
+  'WR-CALNAME'?: ParameterValue;
   /**
     Calendar description (X-WR-CALDESC in ICS file)
     */
-  'WR-CALDESC'?: string;
+  'WR-CALDESC'?: ParameterValue;
   /**
     Default timezone (X-WR-TIMEZONE in ICS file)
     */
-  'WR-TIMEZONE'?: string;
+  'WR-TIMEZONE'?: ParameterValue;
+  /**
+    Suggested interval for polling the calendar (RFC 7986), usually with VALUE=DURATION,
+    then as `{params: {VALUE: 'DURATION'}, val: 'PT1H'}`
+    */
+  'refresh-interval'?: ParameterValue;
 };
 
 export type BaseComponent = Record<string, unknown>;

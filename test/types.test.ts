@@ -199,6 +199,20 @@ const calendarData: ical.CalendarResponse = {
   'journal-123': validJournal,
 };
 
+// Test: the properties of a calendar can have parameters, other ones are unknown
+const calendarWithParameters: ical.VCalendar = {
+  type: 'VCALENDAR',
+  version: '2.0',
+  method: {params: {'X-NOTE': 1}, val: 'PUBLISH'},
+  'WR-CALNAME': {params: {LANGUAGE: 'de'}, val: 'Kalender'},
+  'refresh-interval': {params: {VALUE: 'DURATION'}, val: 'PT1H'},
+};
+const otherCalendarProperty: unknown = calendarWithParameters['ORIGINAL-URL'];
+// @ts-expect-error the calendar name can be {params, val}
+const plainCalendarName: string | undefined = calendarWithParameters['WR-CALNAME'];
+// @ts-expect-error method must be a Method
+const invalidCalendarMethod: ical.VCalendar = {type: 'VCALENDAR', method: 'MAYBE'};
+
 function assertComponentRequiredFields(component: ical.CalendarComponent) {
   switch (component.type) {
     case 'VEVENT': {
