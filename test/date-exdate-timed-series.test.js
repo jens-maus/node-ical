@@ -88,6 +88,41 @@ describe('DATE EXDATE on a timed series', () => {
     }
   });
 
+  it('keeps the excluded day when the host zone changes after parsing', () => {
+    const previousTZ = process.env.TZ;
+    try {
+      process.env.TZ = 'Etc/UTC';
+      const data = ical.sync.parseICS([
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        'UID:host-change@node-ical.test',
+        'DTSTAMP:20240101T000000Z',
+        'DTSTART:20240106T120000Z',
+        'RRULE:FREQ=DAILY;COUNT=4',
+        'EXDATE;VALUE=DATE:20240108',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'));
+
+      process.env.TZ = 'America/New_York';
+      const instances = ical.expandRecurringEvent(data['host-change@node-ical.test'], {
+        from: new Date('2024-01-01T00:00:00Z'),
+        to: new Date('2024-02-01T00:00:00Z'),
+      });
+      assert.deepEqual(
+        instances.map(instance => instance.start.toISOString()),
+        ['2024-01-06T12:00:00.000Z', '2024-01-07T12:00:00.000Z', '2024-01-09T12:00:00.000Z'],
+      );
+    } finally {
+      if (previousTZ === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTZ;
+      }
+    }
+  });
+
   it('keeps excluding UTC series and DATE-TIME EXDATE values as before', () => {
     inEachHostZone(zone => {
       assert.deepEqual(
