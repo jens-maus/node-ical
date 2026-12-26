@@ -106,6 +106,35 @@ describe('DATE EXDATE on a timed series', () => {
     }
   });
 
+  it('excludes the day after a skipped day whatever the EXDATE order', () => {
+    // Pacific/Apia skipped December 30, 2011 when it moved to the other side of the date line
+    inEachHostZone(zone => {
+      for (const exdate of ['EXDATE;VALUE=DATE:20111231,20111230', 'EXDATE;VALUE=DATE:20111230,20111231']) {
+        const data = ical.sync.parseICS([
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'BEGIN:VEVENT',
+          'UID:skipped-day@node-ical.test',
+          'DTSTAMP:20111201T000000Z',
+          'DTSTART;TZID=Pacific/Apia:20111228T120000',
+          'RRULE:FREQ=DAILY;COUNT=5',
+          exdate,
+          'END:VEVENT',
+          'END:VCALENDAR',
+        ].join('\r\n'));
+        const instances = ical.expandRecurringEvent(data['skipped-day@node-ical.test'], {
+          from: new Date('2011-12-01T00:00:00Z'),
+          to: new Date('2012-02-01T00:00:00Z'),
+        });
+        assert.deepEqual(
+          instances.map(instance => instance.start.toISOString()),
+          ['2011-12-28T22:00:00.000Z', '2011-12-29T22:00:00.000Z', '2011-12-31T22:00:00.000Z', '2012-01-01T22:00:00.000Z'],
+          `${zone} ${exdate}`,
+        );
+      }
+    });
+  });
+
   it('keeps the excluded day when the host zone changes after parsing', () => {
     const previousTZ = process.env.TZ;
     try {
