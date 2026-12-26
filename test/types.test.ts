@@ -93,9 +93,9 @@ const todoDescription: ical.ParameterValue | undefined = validTodo.description;
 const todoStart: ical.DateWithTimeZone | undefined = validTodo.start;
 const todoDue: ical.DateWithTimeZone | undefined = validTodo.due;
 const todoCompleted: ical.DateWithTimeZone | undefined = validTodo.completed;
-const todoCompletion: string | undefined = validTodo.completion;
+const todoCompletion: ical.ParameterValue | undefined = validTodo.completion;
 const todoStatus: ical.ParameterValue<ical.VTodoStatus> | undefined = validTodo.status;
-const todoPriority: number | undefined = validTodo.priority;
+const todoPriority: ical.ParameterValue | undefined = validTodo.priority;
 
 // Test: VTodo with all optional fields
 const fullTodo: ical.VTodo = {
@@ -109,7 +109,7 @@ const fullTodo: ical.VTodo = {
   completed: new Date(),
   completion: '50',
   status: 'IN-PROCESS',
-  priority: 1,
+  priority: '1',
   sequence: 0,
   class: 'PUBLIC',
   organizer: {params: {}, val: 'mailto:admin@example.com'},
@@ -269,7 +269,6 @@ const alarmWithParameters: ical.VAlarm = {
   type: 'VALARM',
   action: 'EMAIL',
   trigger: '-PT15M',
-  attach: undefined,
   summary: {params: {LANGUAGE: 'en-US'}, val: 'Reminder'},
   description: {params: {LANGUAGE: 'en-US'}, val: 'Starts soon'},
 };
@@ -296,5 +295,33 @@ const organizerWithNumbers: ical.Organizer = {params: {CN: 'Jane', 'X-NUM': 1, '
 
 // Test: a journal entry can have more than one description
 const journalWithDescriptions: ical.VJournal = {...validJournal, description: ['First line', {params: {LANGUAGE: 'en'}, val: 'Second'}]};
+
+// Test: a trigger, action and repeat count can have parameters, and an alarm more than one attendee
+const alarmWithRelatedTrigger: ical.VAlarm = {
+  type: 'VALARM',
+  action: {params: {'X-NOTE': 1}, val: 'EMAIL'},
+  trigger: {params: {RELATED: 'END'}, val: '-PT5M'},
+  repeat: '2',
+  attendee: ['mailto:a@example.com', {params: {CN: 'B'}, val: 'mailto:b@example.com'}],
+};
+// @ts-expect-error trigger can be {params, val}
+const plainTrigger: string = alarmWithRelatedTrigger.trigger;
+// @ts-expect-error action must be one of the known actions
+const invalidAction: ical.VAlarm = {...alarmWithRelatedTrigger, action: 'BEEP'};
+
+// Test: priority, completion and repeat are the strings written in the file, not numbers
+const todoWithStrings: ical.VTodo = {...validTodo, priority: '1', completion: {params: {'X-NOTE': 1}, val: '40'}};
+// @ts-expect-error priority is not a number
+const numericPriority: ical.VTodo = {...validTodo, priority: 1};
+// @ts-expect-error repeat is not a number
+const numericRepeat: ical.VAlarm = {...alarmWithRelatedTrigger, repeat: 2};
+
+// Test: the URLs of a VFREEBUSY and a VTIMEZONE can have parameters
+declare const freebusy: ical.VFreebusy;
+declare const timezone: ical.VTimeZone;
+const freebusyUrl: ical.ParameterValue | undefined = freebusy.url;
+const timezoneUrl: ical.ParameterValue | undefined = timezone.tzurl;
+// @ts-expect-error url can be {params, val}
+const plainFreebusyUrl: string | undefined = freebusy.url;
 
 // If this file compiles, all type constraints are correct.

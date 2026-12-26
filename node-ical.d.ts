@@ -230,7 +230,10 @@ export type VTimeZone = TimeZoneProps & TimeZoneDictionary;
 type TimeZoneProps = BaseComponent & {
   type: 'VTIMEZONE';
   tzid: string;
-  tzurl?: string;
+  /**
+    May come with VALUE=URI, then as `{params: {VALUE: 'URI'}, val}`
+    */
+  tzurl?: ParameterValue;
 };
 
 type TimeZoneDictionary = Record<string, TimeZoneDef | undefined>;
@@ -240,21 +243,24 @@ type TimeZoneDictionary = Record<string, TimeZoneDef | undefined>;
    * TRIGGER:-P15M
    * TRIGGER;RELATED=END:P5M
    * TRIGGER;VALUE=DATE-TIME:19980101T050000Z
+   *
+   * With parameters it comes back as `{params, val}`, e.g. `{params: {RELATED: 'END'}, val: 'P5M'}`.
    */
-type Trigger = string;
+type Trigger = ParameterValue;
 
 /**
    * https://www.kanzaki.com/docs/ical/valarm.html
    */
 export type VAlarm = BaseComponent & {
   type: 'VALARM';
-  action: 'AUDIO' | 'DISPLAY' | 'EMAIL' | 'PROCEDURE';
+  action: ParameterValue<'AUDIO' | 'DISPLAY' | 'EMAIL' | 'PROCEDURE'>;
   trigger: Trigger;
   description?: ParameterValue;
   /**
+     * Number of extra repetitions, as the string written (`'2'`)
      * https://www.kanzaki.com/docs/ical/repeat.html
      */
-  repeat?: number;
+  repeat?: ParameterValue;
   /**
      * Time between repeated alarms (if repeat is set)
      * DURATION:PT15M
@@ -264,16 +270,16 @@ export type VAlarm = BaseComponent & {
      * Everything except DISPLAY
      * https://www.kanzaki.com/docs/ical/attach.html
      */
-  attach: unknown;
+  attach?: unknown;
   /**
      * For action = email
      */
   summary?: ParameterValue;
 
   /**
-     * For action = email
+     * For action = email, an array when there is more than one
      */
-  attendee?: Attendee;
+  attendee?: Attendee[] | Attendee;
 
 };
 
@@ -325,7 +331,7 @@ export type VEvent = CalendarComponentCommon & BaseComponent & {
   location?: ParameterValue;
   end?: DateWithTimeZone;
   transparency?: ParameterValue<Transparency>;
-  completion?: string;
+  completion?: ParameterValue;
   geo?: any;
   status?: ParameterValue<VEventStatus>;
   /**
@@ -387,14 +393,14 @@ export type VTodo = CalendarComponentCommon & BaseComponent & {
     */
   completed?: DateWithTimeZone;
   /**
-    Percentage of task completion (0-100)
+    Percentage of task completion (0-100), as the string written (`'40'`)
     */
-  completion?: string;
+  completion?: ParameterValue;
   status?: ParameterValue<VTodoStatus>;
   /**
-    Task priority (0 = undefined, 1 = highest, 9 = lowest)
+    Task priority (0 = undefined, 1 = highest, 9 = lowest), as the string written (`'1'`)
     */
-  priority?: number;
+  priority?: ParameterValue;
   /**
      * Modified instances of recurring todos (RECURRENCE-ID overrides).
      * Uses dual-key approach (date and ISO timestamp).
@@ -488,9 +494,10 @@ export type VFreebusy = BaseComponent & {
   end?: DateWithTimeZone;
   dtstamp?: DateWithTimeZone;
   /**
-    URL to access the free/busy information
+    URL to access the free/busy information.
+    May come with VALUE=URI, then as `{params: {VALUE: 'URI'}, val}`
     */
-  url?: string;
+  url?: ParameterValue;
   /**
     Array of free/busy time periods
     */

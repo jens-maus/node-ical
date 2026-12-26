@@ -372,13 +372,13 @@ Each library may display timezones differently, but the recurrence logic is the 
 
 node-ical includes full TypeScript type definitions. See [`examples/example-typescript.ts`](./examples/example-typescript.ts) for a complete example showing type-safe access to calendar properties, including the `vcalendar` object for accessing calendar-level metadata like `WR-CALNAME`.
 
-The text properties `summary`, `description`, `location`, `url`, `status`, `transparency` and `class`, and the `summary` and `description` of an alarm, come back as `{params, val}` instead of a plain value when they have parameters, except when the only parameter is `VALUE=TEXT` or `CHARSET=UTF-8`. For example, `URL;VALUE=URI:https://example.com` becomes `{params: {VALUE: 'URI'}, val: 'https://example.com'}`. The typings describe these properties as `ParameterValue<T>`, so check the shape before reading the value (date properties such as `start` are `Date` objects instead):
+The text properties `summary`, `description`, `location`, `url`, `status`, `transparency`, `class`, `completion` and `priority`, and the `trigger`, `action`, `repeat`, `summary` and `description` of an alarm, come back as `{params, val}` instead of a plain value when they have parameters, except when the only parameter is `VALUE=TEXT` or `CHARSET=UTF-8`. For example, `URL;VALUE=URI:https://example.com` becomes `{params: {VALUE: 'URI'}, val: 'https://example.com'}`. The typings describe these properties as `ParameterValue<T>`, so check the shape before reading the value (date properties such as `start` are `Date` objects instead):
 
 ```ts
 const url = typeof event.url === 'object' ? event.url.val : event.url;
 ```
 
-Parameter values that look like a number or `TRUE`/`FALSE` come back as a number or boolean (`ParameterPrimitive`). A journal entry may have more than one `DESCRIPTION`, which then comes back as an array.
+Parameter values that look like a number or `TRUE`/`FALSE` come back as a number or boolean (`ParameterPrimitive`). The values themselves are not converted: `priority`, `completion` and `repeat` are strings such as `'5'`. A journal entry may have more than one `DESCRIPTION`, which then comes back as an array.
 
 ## Under the hood
 
