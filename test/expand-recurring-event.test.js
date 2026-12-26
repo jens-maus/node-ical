@@ -1,5 +1,6 @@
 import assert from 'node:assert';
 import path from 'node:path';
+import process from 'node:process';
 import {fileURLToPath} from 'node:url';
 import {describe, it} from 'mocha';
 import ical from 'node-ical';
@@ -220,6 +221,142 @@ describe('expandRecurringEvent', () => {
 
       assert.ok(!starts.has('2026-02-18'), 'EXDATE day (2026-02-18) should be excluded');
       assert.ok(starts.has('2026-02-17'), 'Previous day (2026-02-17) should still be included');
+    });
+
+    it('should keep a DATE EXDATE when a floating midnight EXDATE falls on the same day', () => {
+      const exdates = ['EXDATE;VALUE=DATE:20240108', 'EXDATE:20240108T000000'];
+      const previousTZ = process.env.TZ;
+      try {
+        for (const zone of ['Etc/UTC', 'Europe/Berlin', 'America/New_York']) {
+          process.env.TZ = zone;
+          for (const lines of [exdates, exdates.toReversed()]) {
+            const ics = [
+              'BEGIN:VCALENDAR',
+              'VERSION:2.0',
+              'PRODID:-//Test//DATE and floating EXDATE//EN',
+              'BEGIN:VEVENT',
+              'UID:date-and-floating-exdate@test',
+              'DTSTAMP:20240101T000000Z',
+              'DTSTART:20240107T140000',
+              'DTEND:20240107T150000',
+              'RRULE:FREQ=DAILY;COUNT=3',
+              ...lines,
+              'SUMMARY:Afternoon series',
+              'END:VEVENT',
+              'END:VCALENDAR',
+            ].join('\r\n');
+            const event = Object.values(ical.sync.parseICS(ics)).find(item => item.type === 'VEVENT');
+
+            assert.strictEqual(event.exdate['2024-01-08'].dateOnly, true, `${zone} ${lines[0]}: DATE entry kept`);
+            const days = ical.expandRecurringEvent(event, {
+              from: new Date(2024, 0, 6),
+              to: new Date(2024, 0, 12),
+            }).map(instance => instance.start.getDate());
+            assert.deepStrictEqual(days, [7, 9], `${zone} ${lines[0]}: 2024-01-08 excluded`);
+          }
+        }
+      } finally {
+        if (previousTZ === undefined) {
+          delete process.env.TZ;
+        } else {
+          process.env.TZ = previousTZ;
+        }
+      }
+    });
+
+    it('should key floating EXDATE and RECURRENCE-ID values by their written date in any host timezone', () => {
+      // A floating DATE-TIME (no TZID, no "Z") is parsed in the host timezone, so its
+      // date key must come from local date parts, not from the UTC date of that instant.
+      const ics = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Test//floating EXDATE//EN',
+        'BEGIN:VEVENT',
+        'UID:floating-allday@test',
+        'DTSTAMP:20240101T000000Z',
+        'DTSTART;VALUE=DATE:20240101',
+        'DTEND;VALUE=DATE:20240102',
+        'RRULE:FREQ=WEEKLY;COUNT=4',
+        'EXDATE:20240108T000000',
+        'SUMMARY:All-day series',
+        'END:VEVENT',
+        'BEGIN:VEVENT',
+        'UID:floating-allday@test',
+        'DTSTAMP:20240101T000000Z',
+        'RECURRENCE-ID:20240115T000000',
+        'DTSTART;VALUE=DATE:20240116',
+        'DTEND;VALUE=DATE:20240117',
+        'SUMMARY:Moved',
+        'END:VEVENT',
+        'BEGIN:VEVENT',
+        'UID:floating-timed@test',
+        'DTSTAMP:20240101T000000Z',
+        'DTSTART:20240101T230000',
+        'DTEND:20240101T233000',
+        'RRULE:FREQ=DAILY;COUNT=3',
+        'EXDATE:20240102T230000',
+        'SUMMARY:Late series',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n');
+      const localDay = date => [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, '0'),
+        String(date.getDate()).padStart(2, '0'),
+      ].join('-');
+
+      const previousTZ = process.env.TZ;
+      try {
+        for (const zone of ['Etc/UTC', 'Europe/Berlin', 'Pacific/Auckland', 'America/New_York']) {
+          process.env.TZ = zone;
+          const events = Object.values(ical.sync.parseICS(ics));
+          const allDay = events.find(event => event.uid === 'floating-allday@test');
+          const timed = events.find(event => event.uid === 'floating-timed@test');
+
+          assert.ok(allDay.exdate['2024-01-08'], `${zone}: EXDATE key 2024-01-08`);
+          assert.ok(allDay.recurrences['2024-01-15'], `${zone}: RECURRENCE-ID key 2024-01-15`);
+          assert.ok(timed.exdate['2024-01-02'], `${zone}: EXDATE key 2024-01-02`);
+
+          const instances = ical.expandRecurringEvent(allDay, {
+            from: new Date(2023, 11, 31),
+            to: new Date(2024, 0, 31),
+          });
+          assert.deepStrictEqual(
+            instances.map(instance => localDay(instance.start)),
+            ['2024-01-01', '2024-01-16', '2024-01-22'],
+            `${zone}: expanded all-day instances`,
+          );
+        }
+      } finally {
+        if (previousTZ === undefined) {
+          delete process.env.TZ;
+        } else {
+          process.env.TZ = previousTZ;
+        }
+      }
+    });
+
+    it('should keep four-digit years in EXDATE date keys before year 1000', () => {
+      const ics = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Test//early year EXDATE//EN',
+        'BEGIN:VEVENT',
+        'UID:early-year@test',
+        'DTSTAMP:20240101T000000Z',
+        'DTSTART;VALUE=DATE:00010101',
+        'RRULE:FREQ=WEEKLY;COUNT=3',
+        'EXDATE:00010108T000000',
+        'EXDATE;VALUE=DATE:00010115',
+        'SUMMARY:Early series',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n');
+      const event = Object.values(ical.sync.parseICS(ics)).find(item => item.uid === 'early-year@test');
+
+      assert.ok(event.exdate['0001-01-08'], 'floating EXDATE key 0001-01-08');
+      assert.ok(event.exdate['0001-01-15'], 'DATE EXDATE key 0001-01-15');
+      assert.strictEqual(event.exdate['1-01-08'], undefined);
     });
 
     it('should exclude timed event instance when EXDATE crosses UTC midnight due to DST offset (PST UTC-8)', () => {
