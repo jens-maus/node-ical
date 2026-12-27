@@ -74,6 +74,15 @@ describe('Recurrence of a floating DTSTART', () => {
     });
   });
 
+  it('keeps the rule when UNTIL is the last second of the year 9999', () => {
+    inEachHostZone(zone => {
+      for (const start of ['DTSTART:20260105T090000', 'DTSTART;TZID=America/New_York:20260105T090000']) {
+        const event = parseEvent([start, 'RRULE:FREQ=MONTHLY;UNTIL=99991231T235959']);
+        assert.equal(expandWallTimes(event).length, 12, `${zone} ${start}`);
+      }
+    });
+  });
+
   it('matches floating EXDATE and RECURRENCE-ID values after a DST change', () => {
     inEachHostZone(zone => {
       const event = parseEvent(
