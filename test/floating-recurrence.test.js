@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import {describe, it} from 'mocha';
+import {addCalendarDays} from '../lib/date-utils.js';
 import ical from 'node-ical';
 
 // A floating DTSTART (no TZID, no "Z") is read in the host zone, so its series has to recur
@@ -100,6 +101,43 @@ describe('Recurrence of a floating DTSTART', () => {
       );
       assert.deepEqual(expandWallTimes(event), ['2026-03-01 09:00', '2026-04-01 09:00', '2026-06-01 11:00'], zone);
     });
+  });
+
+  it('keeps the wall-clock time of the end for a DURATION in days or weeks', () => {
+    inEachHostZone(zone => {
+      for (const [duration, days] of [['P1D', 1], ['P1W', 7]]) {
+        const event = parseEvent(['DTSTART:20260101T090000', `DURATION:${duration}`, 'RRULE:FREQ=DAILY;COUNT=365']);
+        const instances = ical.expandRecurringEvent(event, {from: new Date(2026, 0, 1), to: new Date(2026, 11, 31, 23)});
+        assert.equal(instances.length, 365, zone);
+        for (const {start, end} of instances) {
+          const expected = new Date(start.getFullYear(), start.getMonth(), start.getDate() + days, 9);
+          assert.equal(end.toISOString(), expected.toISOString(), `${zone} ${duration} ${start.toISOString()}`);
+        }
+      }
+    });
+  });
+
+  it('adds days of a DURATION as calendar days and hours as exact time', () => {
+    // In Europe/Berlin, 2026-03-29 has 23 hours and 2026-10-25 has 25
+    const cases = [
+      ['20260328T090000', 'P1D', '2026-03-29T07:00:00.000Z'],
+      ['20260328T090000', 'P1DT2H', '2026-03-29T09:00:00.000Z'],
+      ['20260328T090000', 'PT24H', '2026-03-29T08:00:00.000Z'],
+      ['20261024T090000', 'P1W', '2026-10-31T08:00:00.000Z'],
+    ];
+    inEachHostZone(() => {
+      for (const [start, duration, end] of cases) {
+        assert.equal(parseEvent([`DTSTART:${start}`, `DURATION:${duration}`]).end.toISOString(), end, `${start} ${duration}`);
+      }
+    }, ['Europe/Berlin']);
+  });
+
+  it('does not move a date in an hour that a DST change repeats when it adds zero days', () => {
+    inEachHostZone(() => {
+      // The second 02:00 on 2026-10-25 in Europe/Berlin
+      const date = new Date('2026-10-25T01:00:00.000Z');
+      assert.equal(addCalendarDays(date, 0, date).toISOString(), date.toISOString());
+    }, ['Europe/Berlin']);
   });
 
   it('uses the zone of Date when Intl reports another one or none', () => {
