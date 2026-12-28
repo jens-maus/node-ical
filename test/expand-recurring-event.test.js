@@ -732,6 +732,110 @@ describe('expandRecurringEvent', () => {
     });
   });
 
+  describe('RECURRENCE-ID overrides with another value type than the series', () => {
+    const HOST_ZONES = ['Etc/UTC', 'Europe/Berlin', 'America/Los_Angeles', 'Pacific/Auckland'];
+
+    // Expands the series plus its override in each host zone. Local date parts are read
+    // while the zone is set, because a DATE value is midnight in the host zone.
+    function forEachHostZone(series, override, [from, to], callback) {
+      const previousTZ = process.env.TZ;
+      try {
+        for (const zone of HOST_ZONES) {
+          process.env.TZ = zone;
+          const data = ical.sync.parseICS([
+            'BEGIN:VCALENDAR',
+            'VERSION:2.0',
+            'BEGIN:VEVENT',
+            'UID:override-value-type@node-ical.test',
+            'SUMMARY:Series',
+            ...series,
+            'END:VEVENT',
+            'BEGIN:VEVENT',
+            'UID:override-value-type@node-ical.test',
+            'SUMMARY:Override',
+            ...override,
+            'END:VEVENT',
+            'END:VCALENDAR',
+          ].join('\r\n'));
+          const instances = ical.expandRecurringEvent(data['override-value-type@node-ical.test'], {
+            from: new Date(2024, 0, ...from),
+            to: new Date(2024, 0, ...to),
+          });
+          callback(instances, zone);
+        }
+      } finally {
+        if (previousTZ === undefined) {
+          delete process.env.TZ;
+        } else {
+          process.env.TZ = previousTZ;
+        }
+      }
+    }
+
+    const fullDaySeries = ['DTSTART;VALUE=DATE:20240101', 'DTEND;VALUE=DATE:20240102', 'RRULE:FREQ=WEEKLY;COUNT=3'];
+    const timedSeries = ['DTSTART;TZID=America/New_York:20240101T200000', 'DTEND;TZID=America/New_York:20240101T210000', 'RRULE:FREQ=WEEKLY;COUNT=3'];
+
+    const fullDayFlags = instances => instances.map(instance => instance.isFullDay);
+
+    function assertTimedOverride(instance, start, end, zone) {
+      assert.strictEqual(instance.isOverride, true, zone);
+      assert.strictEqual(instance.isFullDay, false, zone);
+      assert.strictEqual(instance.start.toISOString(), start, zone);
+      assert.strictEqual(instance.end.toISOString(), end, zone);
+    }
+
+    function assertFullDayOverride(instance, day, zone) {
+      assert.strictEqual(instance.isOverride, true, zone);
+      assert.strictEqual(instance.isFullDay, true, zone);
+      assert.strictEqual(instance.start.getTime(), new Date(2024, 0, day).getTime(), zone);
+      assert.strictEqual(instance.end.getTime(), new Date(2024, 0, day + 1).getTime(), zone);
+    }
+
+    it('should keep the time of a timed override in a full-day series', () => {
+      const override = ['RECURRENCE-ID;VALUE=DATE:20240108', 'DTSTART;TZID=America/New_York:20240108T200000', 'DTEND;TZID=America/New_York:20240108T210000'];
+      forEachHostZone(fullDaySeries, override, [[1], [31]], (instances, zone) => {
+        assert.deepStrictEqual(fullDayFlags(instances), [true, false, true], zone);
+        assertTimedOverride(instances[1], '2024-01-09T01:00:00.000Z', '2024-01-09T02:00:00.000Z', zone);
+      });
+    });
+
+    it('should keep the time when the override comes from outside the range', () => {
+      const override = ['RECURRENCE-ID;VALUE=DATE:20240108', 'DTSTART;TZID=America/New_York:20240120T120000', 'DTEND;TZID=America/New_York:20240120T130000'];
+      forEachHostZone(fullDaySeries, override, [[18], [25]], (instances, zone) => {
+        assert.strictEqual(instances.length, 1, zone);
+        assertTimedOverride(instances[0], '2024-01-20T17:00:00.000Z', '2024-01-20T18:00:00.000Z', zone);
+      });
+    });
+
+    it('should report a full-day override in a timed series as full-day', () => {
+      const override = ['RECURRENCE-ID;TZID=America/New_York:20240108T200000', 'DTSTART;VALUE=DATE:20240110', 'DTEND;VALUE=DATE:20240111'];
+      // The range starts at 09:00 that day: a full-day event counts by its calendar day
+      forEachHostZone(timedSeries, override, [[10, 9], [12]], (instances, zone) => {
+        assert.strictEqual(instances.length, 1, zone);
+        assertFullDayOverride(instances[0], 10, zone);
+      });
+      forEachHostZone(timedSeries, override, [[1], [31]], (instances, zone) => {
+        assert.deepStrictEqual(fullDayFlags(instances), [false, true, false], zone);
+        assertFullDayOverride(instances[1], 10, zone);
+      });
+    });
+
+    it('should use the type of the series for an override without a datetype', () => {
+      const event = ical.sync.parseICS([
+        'BEGIN:VCALENDAR',
+        'BEGIN:VEVENT',
+        'UID:no-datetype@node-ical.test',
+        ...fullDaySeries,
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'))['no-datetype@node-ical.test'];
+      event.recurrences = {'2024-01-08': {start: new Date('2024-01-09T00:00:00.000Z'), end: new Date('2024-01-10T00:00:00.000Z')}};
+
+      const instances = ical.expandRecurringEvent(event, {from: new Date(2024, 0, 1), to: new Date(2024, 0, 31)});
+      assertFullDayOverride(instances[1], 9);
+    });
+  });
+
   describe('DST transitions', () => {
     it('should handle full-day recurring events correctly across DST', () => {
       // This is the critical DST bug test from the proposal
