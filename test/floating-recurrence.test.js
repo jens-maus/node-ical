@@ -83,6 +83,15 @@ describe('Recurrence of a floating DTSTART', () => {
     });
   });
 
+  it('keeps the rule when UNTIL is the first second of the year 0', () => {
+    inEachHostZone(zone => {
+      for (const start of ['DTSTART:20260105T090000', 'DTSTART;TZID=Asia/Kolkata:20260105T090000']) {
+        const event = parseEvent([start, 'RRULE:FREQ=MONTHLY;UNTIL=00000101T000000']);
+        assert.equal(expandWallTimes(event).length, 0, `${zone} ${start}`);
+      }
+    });
+  });
+
   it('matches floating EXDATE and RECURRENCE-ID values after a DST change', () => {
     inEachHostZone(zone => {
       const event = parseEvent(
