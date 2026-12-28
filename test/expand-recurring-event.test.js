@@ -897,6 +897,14 @@ describe('expandRecurringEvent', () => {
       );
     });
 
+    it('should keep an override with a DATE RECURRENCE-ID when EXDATE excludes another time', () => {
+      // The last two are the same instant, which is Jan 7 in New York and Jan 8 in UTC
+      const exdates = ['EXDATE;TZID=America/New_York:20240108T090000', 'EXDATE;TZID=America/New_York:20240107T200000', 'EXDATE:20240108T010000Z'];
+      for (const exdate of exdates) {
+        assert.ok(expandSummaries([...timedSeries, exdate], [fullDayId, ...timedStart]).includes('Override'), exdate);
+      }
+    });
+
     it('should keep the override when EXDATE only matches its new start', () => {
       const series = [...timedSeries, 'EXDATE;TZID=America/New_York:20240110T120000', 'EXDATE;VALUE=DATE:20240110'];
       assert.deepStrictEqual(expandSummaries(series, [timedId, ...timedStart]), ['Series', 'Override', 'Series']);
