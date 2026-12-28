@@ -8,10 +8,10 @@ import ical from 'node-ical';
 
 const HOST_ZONES = ['Etc/UTC', 'Europe/Berlin', 'America/New_York', 'Asia/Kolkata', 'Pacific/Auckland'];
 
-function inEachHostZone(callback) {
+function inEachHostZone(callback, zones = HOST_ZONES) {
   const previousTZ = process.env.TZ;
   try {
-    for (const zone of HOST_ZONES) {
+    for (const zone of zones) {
       process.env.TZ = zone;
       callback(zone);
     }
@@ -100,6 +100,29 @@ describe('Recurrence of a floating DTSTART', () => {
       );
       assert.deepEqual(expandWallTimes(event), ['2026-03-01 09:00', '2026-04-01 09:00', '2026-06-01 11:00'], zone);
     });
+  });
+
+  it('uses the zone of Date when Intl reports another one or none', () => {
+    const warnings = [];
+    const originalWarn = console.warn;
+    console.warn = (...arguments_) => {
+      warnings.push(arguments_.join(' '));
+    };
+
+    try {
+      // TZ="GMT+3" is UTC-3 for Date, but +03:00 for Intl. An empty TZ is "Etc/Unknown" for Intl.
+      inEachHostZone(zone => {
+        const daily = parseEvent(['DTSTART:20260105T170000', 'RRULE:FREQ=DAILY;UNTIL=20260107T200000']);
+        assert.deepEqual(expandWallTimes(daily), ['2026-01-05 17:00', '2026-01-06 17:00', '2026-01-07 17:00'], zone);
+
+        const weekly = parseEvent(['DTSTART:20260105T233000', 'RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=2']);
+        assert.deepEqual(expandWallTimes(weekly), ['2026-01-05 23:30', '2026-01-12 23:30'], zone);
+      }, ['GMT+3', 'GMT-3', '']);
+    } finally {
+      console.warn = originalWarn;
+    }
+
+    assert.deepEqual(warnings, []);
   });
 
   it('still recurs in UTC for a DTSTART in UTC', () => {
