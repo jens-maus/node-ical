@@ -310,7 +310,7 @@ instances.forEach(instance => {
 **Options:**
 - `from` / `to` – Date range to expand (inclusive)
 - `includeOverrides` – Apply RECURRENCE-ID modifications (default: `true`)
-- `excludeExdates` – Exclude EXDATE dates (default: `true`)
+- `excludeExdates` – Exclude EXDATE dates, including any RECURRENCE-ID override of them (default: `true`)
 - `expandOngoing` – Include events starting before `from` but still ongoing (default: `false`)
 - `maxIterations` – Cap on recurrence periods walked during expansion (default: `10000`, see below)
 

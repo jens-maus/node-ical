@@ -87,7 +87,7 @@ export function parseFile(file: string): CalendarResponse;
    * @param options.from - Start of date range (inclusive)
    * @param options.to - End of date range (inclusive)
    * @param options.includeOverrides - Whether to apply RECURRENCE-ID overrides (default: true)
-   * @param options.excludeExdates - Whether to exclude EXDATE dates (default: true)
+   * @param options.excludeExdates - Whether to exclude EXDATE dates, including any RECURRENCE-ID override of them (default: true)
    * @param options.expandOngoing - Whether to include events that started before range but are still ongoing (default: false)
    * @param options.maxIterations - Cap on recurrence periods walked during expansion (default: 10,000)
    * @returns Array of event instances sorted by start date
@@ -153,7 +153,7 @@ export type ExpandRecurringEventOptions = {
     */
   includeOverrides?: boolean;
   /**
-    Whether to exclude EXDATE dates (default: true)
+    Whether to exclude EXDATE dates, including any RECURRENCE-ID override of them (default: true)
     */
   excludeExdates?: boolean;
   /**

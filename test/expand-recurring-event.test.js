@@ -836,6 +836,73 @@ describe('expandRecurringEvent', () => {
     });
   });
 
+  describe('EXDATE for an occurrence that has a RECURRENCE-ID override', () => {
+    const timedSeries = ['DTSTART;TZID=America/New_York:20240101T200000', 'DTEND;TZID=America/New_York:20240101T210000', 'RRULE:FREQ=WEEKLY;COUNT=3'];
+    const fullDaySeries = ['DTSTART;VALUE=DATE:20240101', 'DTEND;VALUE=DATE:20240102', 'RRULE:FREQ=WEEKLY;COUNT=3'];
+    const timedId = 'RECURRENCE-ID;TZID=America/New_York:20240108T200000';
+    const fullDayId = 'RECURRENCE-ID;VALUE=DATE:20240108';
+    const timedStart = ['DTSTART;TZID=America/New_York:20240110T120000', 'DTEND;TZID=America/New_York:20240110T130000'];
+    const fullDayStart = ['DTSTART;VALUE=DATE:20240110', 'DTEND;VALUE=DATE:20240111'];
+    const timedExdate = 'EXDATE;TZID=America/New_York:20240108T200000';
+    const fullDayExdate = 'EXDATE;VALUE=DATE:20240108';
+
+    function expandSummaries(series, override, options) {
+      const data = ical.sync.parseICS([
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        'UID:excluded-override@node-ical.test',
+        'SUMMARY:Series',
+        ...series,
+        'END:VEVENT',
+        'BEGIN:VEVENT',
+        'UID:excluded-override@node-ical.test',
+        'SUMMARY:Override',
+        ...override,
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'));
+      return ical.expandRecurringEvent(data['excluded-override@node-ical.test'], {
+        from: new Date(2024, 0, 1),
+        to: new Date(2024, 0, 31),
+        ...options,
+      }).map(instance => instance.summary);
+    }
+
+    const excludedCases = [
+      ['a timed series', [...timedSeries, timedExdate], [timedId, ...timedStart]],
+      // 20:00 in New York is already Jan 9 in UTC
+      ['a timed series with a DATE EXDATE', [...timedSeries, fullDayExdate], [timedId, ...timedStart]],
+      ['a timed series with a full-day override', [...timedSeries, timedExdate], [timedId, ...fullDayStart]],
+      ['a timed series with a DATE RECURRENCE-ID', [...timedSeries, fullDayExdate], [fullDayId, ...timedStart]],
+      ['a full-day series', [...fullDaySeries, fullDayExdate], [fullDayId, ...fullDayStart]],
+      ['a full-day series with a timed override', [...fullDaySeries, fullDayExdate], [fullDayId, ...timedStart]],
+    ];
+
+    for (const [name, series, override] of excludedCases) {
+      it(`should leave out the override in ${name}`, () => {
+        assert.deepStrictEqual(expandSummaries(series, override), ['Series', 'Series']);
+      });
+    }
+
+    it('should leave out an excluded override when only its new start is in the range', () => {
+      const range = {from: new Date(2024, 0, 10), to: new Date(2024, 0, 12)};
+      assert.deepStrictEqual(expandSummaries([...timedSeries, timedExdate], [timedId, ...timedStart], range), []);
+    });
+
+    it('should keep the override with excludeExdates=false', () => {
+      assert.deepStrictEqual(
+        expandSummaries([...timedSeries, timedExdate], [timedId, ...timedStart], {excludeExdates: false}),
+        ['Series', 'Override', 'Series'],
+      );
+    });
+
+    it('should keep the override when EXDATE only matches its new start', () => {
+      const series = [...timedSeries, 'EXDATE;TZID=America/New_York:20240110T120000', 'EXDATE;VALUE=DATE:20240110'];
+      assert.deepStrictEqual(expandSummaries(series, [timedId, ...timedStart]), ['Series', 'Override', 'Series']);
+    });
+  });
+
   describe('DST transitions', () => {
     it('should handle full-day recurring events correctly across DST', () => {
       // This is the critical DST bug test from the proposal
