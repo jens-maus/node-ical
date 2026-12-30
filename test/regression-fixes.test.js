@@ -827,7 +827,7 @@ describe('regression fixes', () => {
     assert.equal(event.start.getSeconds(), 0);
     assert.equal(event.start.getMilliseconds(), 0);
 
-    const occurrences = event.rrule.between(new Date('2025-01-01T00:00:00Z'), new Date('2025-01-10T00:00:00Z'), true);
+    const occurrences = event.rrule.between(new Date(2025, 0, 1), new Date(2025, 0, 10), true);
     assert.equal(occurrences.length, 5, 'RRULE should still expand to 5 daily occurrences');
     for (const occurrence of occurrences) {
       assert.equal(occurrence.getHours(), 0, `occurrence ${occurrence.toISOString()} should stay at local midnight`);
@@ -982,6 +982,43 @@ describe('regression fixes', () => {
         assert.equal(occurrences[0].getFullYear(), lowYear, `occurrence year for ${year}`);
         assert.equal(occurrences[0].getMonth(), 8, `occurrence month for ${year}`);
         assert.equal(occurrences[0].getDate(), 28, `occurrence day for ${year}`);
+      }
+    } finally {
+      if (previousTZ === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTZ;
+      }
+    }
+  });
+  it('searches the rule of an all-day event by local days in every host timezone', () => {
+    const previousTZ = process.env.TZ;
+    const day = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()];
+    try {
+      // In Cairo the clocks go from 00:00 to 01:00 on Friday, April 24, 2026
+      for (const zone of ['Etc/UTC', 'America/Los_Angeles', 'Europe/Berlin', 'Asia/Tokyo', 'Africa/Cairo']) {
+        process.env.TZ = zone;
+        const {rrule} = findFirstVevent(ical.parseICS([
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'BEGIN:VEVENT',
+          'UID:all-day-search',
+          'DTSTART;VALUE=DATE:20260417',
+          'RRULE:FREQ=WEEKLY',
+          'END:VEVENT',
+          'END:VCALENDAR',
+        ].join('\r\n')));
+        const [first, second, third] = rrule.between(new Date(2026, 3, 1), new Date(2026, 4, 2));
+        assert.deepEqual([first, second, third].map(date => day(date)), [[2026, 4, 17], [2026, 4, 24], [2026, 5, 1]], zone);
+
+        assert.deepEqual(rrule.after(first), second, zone);
+        assert.deepEqual(rrule.after(first, true), first, zone);
+        assert.deepEqual(rrule.after(new Date(2026, 3, 17, 12)), second, zone);
+        assert.deepEqual(rrule.before(third), second, zone);
+        assert.deepEqual(rrule.before(second), first, zone);
+        assert.deepEqual(rrule.before(third, true), third, zone);
+        assert.deepEqual(rrule.between(first, third), [second], zone);
+        assert.deepEqual(rrule.between(second, new Date(2026, 3, 24, 23, 59, 59), true), [second], zone);
       }
     } finally {
       if (previousTZ === undefined) {
