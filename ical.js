@@ -91,10 +91,14 @@ class RRuleCompatWrapper {
     }
 
     const day = [date.getFullYear(), date.getMonth(), date.getDate()];
-    const time = date.getTime() === localDate(...day).getTime()
-      ? []
-      : [date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds()];
-    return new Date(utcDateMs(...day, ...time));
+    const start = utcDateMs(...day);
+    if (date.getTime() === localDate(...day).getTime()) {
+      return new Date(start);
+    }
+
+    const time = [date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds()];
+    // Clocks that go back at midnight show 00:00 twice, and the second one is not the start of the day
+    return new Date(Math.max(utcDateMs(...day, ...time), start + 1));
   }
 
   between(after, before, inclusive = false) {

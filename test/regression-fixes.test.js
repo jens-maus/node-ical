@@ -1028,6 +1028,38 @@ describe('regression fixes', () => {
       }
     }
   });
+  it('does not take the second midnight of a day for its start when it searches an all-day rule', () => {
+    const previousTZ = process.env.TZ;
+    try {
+      // In Havana the clocks go from 01:00 back to 00:00 on Sunday, November 1, 2026
+      process.env.TZ = 'America/Havana';
+      const {rrule} = findFirstVevent(ical.parseICS([
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        'UID:all-day-second-midnight',
+        'DTSTART;VALUE=DATE:20261030',
+        'RRULE:FREQ=DAILY',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n')));
+      const firstMidnight = new Date('2026-11-01T04:00:00.000Z');
+      const secondMidnight = new Date('2026-11-01T05:00:00.000Z');
+      const iso = date => date.toISOString();
+
+      assert.equal(iso(rrule.before(secondMidnight)), '2026-11-01T04:00:00.000Z');
+      assert.equal(iso(rrule.after(secondMidnight, true)), '2026-11-02T05:00:00.000Z');
+      assert.deepEqual(rrule.between(new Date(2026, 9, 31, 12), secondMidnight).map(date => iso(date)), ['2026-11-01T04:00:00.000Z']);
+      assert.equal(iso(rrule.before(firstMidnight)), '2026-10-31T04:00:00.000Z');
+      assert.equal(iso(rrule.after(firstMidnight, true)), '2026-11-01T04:00:00.000Z');
+    } finally {
+      if (previousTZ === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTZ;
+      }
+    }
+  });
   it('preserves early all-day leap dates, year boundaries and exclusions across host timezones', () => {
     const previousTZ = process.env.TZ;
     const local = stamp => {
