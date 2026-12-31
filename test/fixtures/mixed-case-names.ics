@@ -1,0 +1,12 @@
+Begin:VCALENDAR
+Version:2.0
+Prodid:-//node-ical//mixed case names//EN
+begin:vevent
+Uid:series@node-ical.test
+Dtstart;TZID=Europe/Berlin:20260105T100000
+dtend;TZID=Europe/Berlin:20260105T110000
+Summary:Weekly sync\, team
+Rrule:FREQ=WEEKLY;COUNT=3
+Exdate;TZID=Europe/Berlin:20260112T100000
+end:vevent
+END:VCALENDAR
