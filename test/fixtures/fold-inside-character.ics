@@ -1,0 +1,14 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//node-ical//fold inside character//EN
+BEGIN:VEVENT
+UID:fold@node-ical.test
+DTSTART:20260105T100000Z
+SUMMARY:CafÃ
+ © â‚
+	¬ ðŸ˜
+ €
+DESCRIPTION:GrÃ¼
+ ÃŸe
+END:VEVENT
+END:VCALENDAR
