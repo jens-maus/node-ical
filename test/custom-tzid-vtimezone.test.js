@@ -67,6 +67,114 @@ describe('custom TZID with its own VTIMEZONE', () => {
     });
   });
 
+  it('applies the daylight offset of the VTIMEZONE to a TZID with an offset label', () => {
+    const parse = (tzid, vtimezone) => ical.sync.parseICS([
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      ...vtimezone,
+      'BEGIN:VEVENT',
+      'UID:offset-label@node-ical.test',
+      'DTSTAMP:20260101T000000Z',
+      `DTSTART;TZID="${tzid}":20260306T100000`,
+      `DTEND;TZID="${tzid}":20260306T110000`,
+      'RRULE:FREQ=DAILY;COUNT=5',
+      `EXDATE;TZID="${tzid}":20260309T100000`,
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n'))['offset-label@node-ical.test'];
+    const expand = event => ical.expandRecurringEvent(event, {
+      from: new Date('2026-03-01T00:00:00Z'),
+      to: new Date('2026-03-31T00:00:00Z'),
+    }).map(instance => instance.start.toISOString());
+
+    inEachHostZone(zone => {
+      for (const tzid of ['(GMT-05:00) Eastern Time (US & Canada)', 'GMT-0500']) {
+        const label = `${zone}, ${tzid}`;
+        const event = parse(tzid, [
+          'BEGIN:VTIMEZONE',
+          `TZID:${tzid}`,
+          'BEGIN:STANDARD',
+          'DTSTART:16011104T020000',
+          'RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11',
+          'TZOFFSETFROM:-0400',
+          'TZOFFSETTO:-0500',
+          'END:STANDARD',
+          'BEGIN:DAYLIGHT',
+          'DTSTART:16010311T020000',
+          'RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3',
+          'TZOFFSETFROM:-0500',
+          'TZOFFSETTO:-0400',
+          'END:DAYLIGHT',
+          'END:VTIMEZONE',
+        ]);
+
+        // 10:00 local time is 15:00Z before and 14:00Z after the change on 8 March
+        assert.deepEqual(expand(event), ['2026-03-06T15:00:00.000Z', '2026-03-07T15:00:00.000Z', '2026-03-08T14:00:00.000Z', '2026-03-10T14:00:00.000Z'], label);
+
+        // Without a VTIMEZONE, the offset in the label is all there is
+        const withoutVtimezone = parse(tzid, []);
+        assert.deepEqual(expand(withoutVtimezone), ['06', '07', '08', '10'].map(day => `2026-03-${day}T15:00:00.000Z`), label);
+        assert.equal(withoutVtimezone.start.tz, tzid, label);
+      }
+    });
+  });
+
+  it('keeps the offset in the label after the last daylight saving time of the VTIMEZONE', () => {
+    // Mexico City, which has had no daylight saving time since October 2022
+    const tzid = '(GMT-06:00) Central Mexico';
+    const ended = [
+      'BEGIN:STANDARD',
+      'DTSTART:19961027T020000',
+      'RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10;UNTIL=20221030T070000Z',
+      'TZOFFSETFROM:-0500',
+      'TZOFFSETTO:-0600',
+      'END:STANDARD',
+      'BEGIN:DAYLIGHT',
+      'DTSTART:19960407T020000',
+      'RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=4;UNTIL=20220403T080000Z',
+      'TZOFFSETFROM:-0600',
+      'TZOFFSETTO:-0500',
+      'END:DAYLIGHT',
+    ];
+    const listed = [
+      'BEGIN:STANDARD',
+      'DTSTART:20211031T020000',
+      'RDATE:20221030T020000',
+      'TZOFFSETFROM:-0500',
+      'TZOFFSETTO:-0600',
+      'END:STANDARD',
+      'BEGIN:DAYLIGHT',
+      'DTSTART:20210404T020000',
+      'RDATE:20220403T020000',
+      'TZOFFSETFROM:-0600',
+      'TZOFFSETTO:-0500',
+      'END:DAYLIGHT',
+    ];
+
+    inEachHostZone(zone => {
+      const counted = ended.map(line => line.replace(/UNTIL=.*/v, 'COUNT=27'));
+      for (const blocks of [ended, counted, listed]) {
+        const event = ical.sync.parseICS([
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'BEGIN:VTIMEZONE',
+          `TZID:${tzid}`,
+          ...blocks,
+          'END:VTIMEZONE',
+          'BEGIN:VEVENT',
+          'UID:mexico@node-ical.test',
+          'DTSTAMP:20260101T000000Z',
+          `DTSTART;TZID="${tzid}":20220115T100000`,
+          'RRULE:FREQ=YEARLY;BYMONTH=7;BYMONTHDAY=15',
+          'END:VEVENT',
+          'END:VCALENDAR',
+        ].join('\r\n'))['mexico@node-ical.test'];
+        const [july] = ical.expandRecurringEvent(event, {from: new Date('2026-07-01T00:00:00Z'), to: new Date('2026-07-31T00:00:00Z')});
+        assert.equal(july.start.toISOString(), '2026-07-15T16:00:00.000Z', zone);
+      }
+    });
+  });
+
   it('expands a series across the DST change and applies its EXDATE', () => {
     inEachHostZone(zone => {
       const warnings = [];
