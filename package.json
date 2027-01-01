@@ -59,7 +59,7 @@
     "nodejs"
   ],
   "dependencies": {
-    "rrule-temporal": "^2.3.0",
+    "rrule-temporal": "^2.3.2",
     "temporal-polyfill": "^1.0.9"
   },
   "devDependencies": {
