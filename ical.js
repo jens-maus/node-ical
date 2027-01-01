@@ -3,7 +3,7 @@
 import {randomUUID} from 'node:crypto';
 import {RRuleTemporal} from 'rrule-temporal';
 import {toText as toTextFunction} from 'rrule-temporal/totext';
-import {getDateKey, localDate} from './lib/date-utils.js';
+import {getDateKey, localDate, utcDateMs} from './lib/date-utils.js';
 import {
   PARAMETER_VALUE,
   parseValue,
@@ -82,8 +82,27 @@ class RRuleCompatWrapper {
     return new Date(zdt.epochMilliseconds);
   }
 
+  // Convert a Date to search from. The rule of a VALUE=DATE event is anchored to UTC midnight,
+  // but the dates it returns are local midnights (see #zdtToDate), so read the argument in the
+  // host timezone too. The start of a day stays the start of the day if a DST change skips midnight.
+  #searchDate(date) {
+    if (!this._dateOnly || !(date instanceof Date)) {
+      return date;
+    }
+
+    const day = [date.getFullYear(), date.getMonth(), date.getDate()];
+    const start = utcDateMs(...day);
+    if (date.getTime() === localDate(...day).getTime()) {
+      return new Date(start);
+    }
+
+    const time = [date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds()];
+    // Clocks that go back at midnight show 00:00 twice, and the second one is not the start of the day
+    return new Date(Math.max(utcDateMs(...day, ...time), start + 1));
+  }
+
   between(after, before, inclusive = false) {
-    const results = this._rrule.between(after, before, inclusive);
+    const results = this._rrule.between(this.#searchDate(after), this.#searchDate(before), inclusive);
     return results.map(zdt => this.#zdtToDate(zdt));
   }
 
@@ -99,12 +118,12 @@ class RRuleCompatWrapper {
   }
 
   before(date, inclusive = false) {
-    const result = this._rrule.previous(date, inclusive);
+    const result = this._rrule.previous(this.#searchDate(date), inclusive);
     return result ? this.#zdtToDate(result) : undefined;
   }
 
   after(date, inclusive = false) {
-    const result = this._rrule.next(date, inclusive);
+    const result = this._rrule.next(this.#searchDate(date), inclusive);
     return result ? this.#zdtToDate(result) : undefined;
   }
 
