@@ -519,8 +519,15 @@ const ical = {
   },
 
   handleObject(name, value, parameters, ctx, stack, line) {
-    if (Object.hasOwn(this.objectHandlers, name)) {
-      return this.objectHandlers[name](value, parameters, ctx, stack, line);
+    // Property and component names are case-insensitive (RFC 5545, section 3.1)
+    const upperName = name.toUpperCase();
+    if (upperName === 'BEGIN' || upperName === 'END') {
+      value = value.toUpperCase();
+    }
+
+    const handlerName = Object.hasOwn(this.objectHandlers, name) ? name : upperName;
+    if (Object.hasOwn(this.objectHandlers, handlerName)) {
+      return this.objectHandlers[handlerName](value, parameters, ctx, stack, line);
     }
 
     // Handling custom properties
